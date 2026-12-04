@@ -1,0 +1,17 @@
+{
+  "name": "Liquid-Level Estimator",
+  "short_name": "LiquidLevel",
+  "description": "On-device WebGPU reverse ray-tracing liquid level estimator for calibrated glass cups.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0e1318",
+  "theme_color": "#0b6e84",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
