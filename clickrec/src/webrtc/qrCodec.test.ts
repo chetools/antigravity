@@ -185,33 +185,58 @@ describe('encodeSdpPayload / decodeSdpPayload (CR1: deflate-raw + CR0: fallback)
 });
 
 describe('buildPhoneConnectUrl & parsePhoneConnectUrl', () => {
-  it('builds the short phone URL: only ?mode=phone, no peer code anywhere', () => {
+  it('builds the full phone connect URL: ?mode=phone&peer=<id> for QR auto-connect', () => {
     const built = buildPhoneConnectUrl(
       'https://chetools.github.io/antigravity/clickrec/',
+      'host-peer-123',
     );
     const parsedUrl = new URL(built);
     expect(parsedUrl.origin).toBe('https://chetools.github.io');
     expect(parsedUrl.pathname).toBe('/antigravity/clickrec/');
     expect(parsedUrl.searchParams.get('mode')).toBe('phone');
-    expect(parsedUrl.searchParams.get('peer')).toBeNull();
-    expect([...parsedUrl.searchParams.keys()]).toEqual(['mode']);
-    expect(built).not.toMatch(/clickrec-\d{6}/);
+    expect(parsedUrl.searchParams.get('peer')).toBe('host-peer-123');
+    expect([...parsedUrl.searchParams.keys()]).toEqual(['mode', 'peer']);
 
     expect(parsePhoneConnectUrl(built)).toEqual({
       isPhoneMode: true,
-      peerId: null,
+      peerId: 'host-peer-123',
     });
   });
 
-  it('strips stale peer and custom-server params from the base URL', () => {
+  it('rejects an empty peer id', () => {
+    expect(() =>
+      buildPhoneConnectUrl('https://chetools.github.io/antigravity/clickrec/', '  '),
+    ).toThrow(/non-empty/);
+  });
+
+  it('replaces stale peer params and strips stale custom-server params when none is given', () => {
     const built = buildPhoneConnectUrl(
-      'https://chetools.github.io/antigravity/clickrec/?peer=clickrec-123456&ph=old.host&pp=9000&ppath=/sig&ps=0',
+      'https://chetools.github.io/antigravity/clickrec/?peer=old-id&ph=old.host&pp=9000&ppath=/sig&ps=0',
+      'new-id',
     );
     const parsedUrl = new URL(built);
-    expect([...parsedUrl.searchParams.keys()]).toEqual(['mode']);
+    expect([...parsedUrl.searchParams.keys()].sort()).toEqual(['mode', 'peer']);
     expect(parsePhoneConnectUrl(built)).toEqual({
       isPhoneMode: true,
-      peerId: null,
+      peerId: 'new-id',
+    });
+  });
+
+  it('carries a custom PeerServer in the ph/pp/ppath/ps params when one is given', () => {
+    const built = buildPhoneConnectUrl(
+      'https://chetools.github.io/antigravity/clickrec/',
+      'host-peer-123',
+      { host: 'peer.school.edu', port: 9000, path: '/signal', secure: true },
+    );
+    expect(parsePhoneConnectUrl(built)).toEqual({
+      isPhoneMode: true,
+      peerId: 'host-peer-123',
+      customServer: {
+        host: 'peer.school.edu',
+        port: 9000,
+        path: '/signal',
+        secure: true,
+      },
     });
   });
 

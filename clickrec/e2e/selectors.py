@@ -120,35 +120,21 @@ SOURCE_LOCAL_CAM_TAB: list[tuple[str, CandidateFactory]] = [
 
 CONNECT_PHONE_BUTTON: list[tuple[str, CandidateFactory]] = [
     # Single phone entry point: selecting the "Phone" secondary source opens
-    # the pairing panel (QR code, phone code, manual SDP).
+    # the pairing panel, which shows a QR code for the full connect URL.
     ("testid=source-phone", lambda p: p.get_by_test_id("source-phone")),
     ("role=tab(/^phone$/i)", lambda p: p.get_by_role("tab", name=re.compile(r"^phone$", re.I))),
     ("role=button(/connect.*phone|pair.*phone|phone.*qr|qr.*code/i)", lambda p: p.get_by_role("button", name=re.compile(r"connect.*phone|pair.*phone|phone.*qr|qr.*code", re.I))),
     ("testid=phone-panel-open-btn", lambda p: p.get_by_test_id("phone-panel-open-btn")),
 ]
 
-PEER_CODE_DISPLAY: list[tuple[str, CandidateFactory]] = [
-    ("testid=peer-code", lambda p: p.get_by_test_id("peer-code")),
-]
 
-CUSTOM_PEER_CODE_INPUT: list[tuple[str, CandidateFactory]] = [
-    ("label(/custom.*phone.*code|custom.*peer.*code/i)", lambda p: p.get_by_label(re.compile(r"custom.*(phone|peer).*code", re.I))),
-    ("testid=custom-peer-code-input", lambda p: p.get_by_test_id("custom-peer-code-input")),
-]
 
-APPLY_PEER_CODE_BUTTON: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/use this code/i)", lambda p: p.get_by_role("button", name=re.compile(r"use this code", re.I))),
-    ("testid=apply-peer-code-btn", lambda p: p.get_by_test_id("apply-peer-code-btn")),
-]
 
-PHONE_PEER_CODE_INPUT: list[tuple[str, CandidateFactory]] = [
-    ("label(/phone code/i)", lambda p: p.get_by_label(re.compile(r"phone code", re.I))),
-    ("testid=peer-code-input", lambda p: p.get_by_test_id("peer-code-input")),
-]
 
-PHONE_PEER_CODE_CONNECT_BUTTON: list[tuple[str, CandidateFactory]] = [
-    ("testid=peer-code-connect-btn", lambda p: p.get_by_test_id("peer-code-connect-btn")),
-    ("role=button(/^connect$/i)", lambda p: p.get_by_role("button", name=re.compile(r"^connect$", re.I))),
+
+PHONE_QR_CODE: list[tuple[str, CandidateFactory]] = [
+    ("testid=phone-qr-code", lambda p: p.get_by_test_id("phone-qr-code")),
+    ("role=img(/qr/i)", lambda p: p.get_by_role("img", name=re.compile(r"qr", re.I))),
 ]
 
 AUDIO_WAVEFORM: list[tuple[str, CandidateFactory]] = [
@@ -161,28 +147,9 @@ RECORDINGS_FOLDER_NAME: list[tuple[str, CandidateFactory]] = [
     ("text(/no folder chosen|folder:/i)", lambda p: p.get_by_text(re.compile(r"no folder chosen|folder:", re.I))),
 ]
 
-MANUAL_QR_SDP_TAB: list[tuple[str, CandidateFactory]] = [
-    ("role=tab(/manual|serverless|sdp/i)", lambda p: p.get_by_role("tab", name=re.compile(r"manual|serverless|sdp", re.I))),
-    ("role=button(/manual.*qr|serverless|manual.*sdp|manual/i)", lambda p: p.get_by_role("button", name=re.compile(r"manual.*qr|serverless|manual.*sdp|manual", re.I))),
-    ("testid=manual-sdp-tab", lambda p: p.get_by_test_id("manual-sdp-tab")),
-]
 
-GENERATE_OFFER_BUTTON: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/generate.*offer|create.*offer|new.*offer/i)", lambda p: p.get_by_role("button", name=re.compile(r"generate.*offer|create.*offer|new.*offer", re.I))),
-    ("testid=generate-offer-btn", lambda p: p.get_by_test_id("generate-offer-btn")),
-]
 
-SDP_INPUT_TEXTBOX: list[tuple[str, CandidateFactory]] = [
-    ("role=textbox(/answer|offer|sdp|payload|paste/i)", lambda p: p.get_by_role("textbox", name=re.compile(r"answer|offer|sdp|payload|paste", re.I))),
-    ("placeholder(/CR1:|CR0:|sdp|paste|answer|offer/i)", lambda p: p.get_by_placeholder(re.compile(r"CR1:|CR0:|sdp|paste|answer|offer", re.I))),
-    ("locator(textarea:not([readonly]))", lambda p: p.locator("textarea:not([readonly])")),
-    ("testid=sdp-input", lambda p: p.get_by_test_id("sdp-input")),
-]
 
-APPLY_SDP_BUTTON: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/apply.*answer|accept.*answer|apply.*offer|accept.*offer|create.*answer|generate.*answer|connect|apply|accept/i)", lambda p: p.get_by_role("button", name=re.compile(r"apply.*answer|accept.*answer|apply.*offer|accept.*offer|create.*answer|generate.*answer|connect|apply|accept", re.I))),
-    ("testid=apply-sdp-btn", lambda p: p.get_by_test_id("apply-sdp-btn")),
-]
 
 # ---------------------------------------------------------------------------
 # A6–A7: PiP Presets & Freeform Layout
@@ -409,10 +376,6 @@ PERMISSION_ERROR_TEXT: list[tuple[str, CandidateFactory]] = [
     ("text(/permission|denied|not.*allowed|camera.*access|microphone.*access|no.*camera|not.*found|error/i)", lambda p: p.get_by_text(re.compile(r"permission|denied|not.*allowed|camera.*access|microphone.*access|no.*camera|not.*found|error", re.I))),
 ]
 
-INVALID_SDP_ERROR_TEXT: list[tuple[str, CandidateFactory]] = [
-    ("role=alert", lambda p: p.get_by_role("alert")),
-    ("text(/invalid|corrupt|malformed|failed|decode|sdp.*error|bad.*payload/i)", lambda p: p.get_by_text(re.compile(r"invalid|corrupt|malformed|failed|decode|sdp.*error|bad.*payload", re.I))),
-]
 
 DUPLICATE_CAMERA_WARNING: list[tuple[str, CandidateFactory]] = [
     ("role=alert", lambda p: p.get_by_role("alert")),

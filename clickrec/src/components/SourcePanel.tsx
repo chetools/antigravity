@@ -1,5 +1,3 @@
-import { formatPeerCode } from '../webrtc/peerCode';
-
 export type SourceKindUi = 'phone' | 'local';
 
 export interface SourcePanelProps {
@@ -12,7 +10,6 @@ export interface SourcePanelProps {
   activeSource: SourceKindUi | null;
   onToggleSource: (kind: SourceKindUi, on: boolean) => void;
   onOpenPhonePanel: () => void;
-  peerCode: string | null;
   phoneStatus: string;
   cameraError: string | null;
   sourceNote: string | null;
@@ -39,7 +36,6 @@ export function SourcePanel({
   activeSource,
   onToggleSource,
   onOpenPhonePanel,
-  peerCode,
   phoneStatus,
   cameraError,
   sourceNote,
@@ -146,14 +142,6 @@ export function SourcePanel({
           <p className="text-sm text-[var(--text-secondary)]">
             Phone status: <span data-testid="phone-connection-status">{phoneStatus}</span>
           </p>
-          {peerCode && (
-            <p className="text-sm text-[var(--text-secondary)]">
-              Phone code:{' '}
-              <span data-testid="peer-code" className="font-mono text-base font-bold text-[var(--text-primary)]">
-                {formatPeerCode(peerCode)}
-              </span>
-            </p>
-          )}
           <button
             type="button"
             data-testid="phone-panel-open-btn"
@@ -163,8 +151,8 @@ export function SourcePanel({
             Show Phone Pairing
           </button>
           <p className="text-xs text-[var(--text-muted)]">
-            Open the phone pairing panel to share the phone code
-            or pair manually with SDP text.
+            Open the phone pairing panel and scan the QR code with the phone
+            to connect it.
           </p>
         </div>
       )}

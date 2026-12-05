@@ -92,7 +92,10 @@ describe('StorageSinkManager', () => {
 
       const picked = await sink.pickDirectory();
       expect(picked).toBe('LecturesA');
-      expect(showDirectoryPicker).toHaveBeenCalledWith({ mode: 'readwrite' });
+      expect(showDirectoryPicker).toHaveBeenCalledWith({
+        mode: 'readwrite',
+        startIn: 'downloads',
+      });
       expect(sink.getActiveTier()).toBe('fs-access');
       expect(sink.getDirectoryName()).toBe('LecturesA');
 

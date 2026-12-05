@@ -3,7 +3,6 @@ import type {
   CalibrationResult,
   ClickerTelemetry,
   ContinuousMarker,
-  CustomPeerServerConfig,
   NormalizedRect,
   PhoneStatusPacket,
   PipLayoutState,
@@ -26,14 +25,7 @@ import {
   stopStream,
 } from './sources/cameraSources';
 import { PhoneHostSession } from './webrtc/signaling';
-import { buildPhoneConnectUrl, decodeSdpPayload, parsePhoneConnectUrl } from './webrtc/qrCodec';
-import {
-  codeFromPeerId,
-  generatePeerCode,
-  isValidPeerCode,
-  peerIdForCode,
-  sanitizePeerCode,
-} from './webrtc/peerCode';
+import { buildPhoneConnectUrl, parsePhoneConnectUrl } from './webrtc/qrCodec';
 import { SourceStreamCache, type CachedSourceKind } from './sources/sourceStreams';
 import { RecorderEngine } from './recording/recorderEngine';
 import { formatClipFilename, negotiateRecorderMime } from './recording/mimeNegotiator';
@@ -150,6 +142,7 @@ function DesktopStudio() {
   const [directoryName, setDirectoryName] = useState<string | null>(null);
   const [folderPermissionPending, setFolderPermissionPending] = useState(false);
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [folderBlocked, setFolderBlocked] = useState(false);
   const [recordError, setRecordError] = useState<string | null>(null);
 
   const [phoneModalOpen, setPhoneModalOpen] = useState(false);
@@ -157,13 +150,6 @@ function DesktopStudio() {
   const [phoneStatus, setPhoneStatus] = useState('Not connected');
   const [peerUrl, setPeerUrl] = useState<string | null>(null);
   const peerStartedRef = useRef(false);
-  const [peerCode, setPeerCode] = useState<string>(() => generatePeerCode());
-  const peerCodeRef = useRef(peerCode);
-  const [peerCodeError, setPeerCodeError] = useState<string | null>(null);
-  const [offerText, setOfferText] = useState('');
-  const [generatingOffer, setGeneratingOffer] = useState(false);
-  const [answerInput, setAnswerInput] = useState('');
-  const [sdpError, setSdpError] = useState<string | null>(null);
 
   // ----- Helpers -----
   const getAudio = useCallback((): AudioEngine => {
@@ -191,10 +177,16 @@ function DesktopStudio() {
         if (stream) {
           audioRef.current?.setPhoneAudioStream(stream);
           setPhoneStatus('Connected');
+          // Pairing succeeded: close the pairing modal immediately and
+          // return to the main studio view (Phone source stays toggled on).
+          setPhoneModalOpen(false);
         }
       });
       host.onConnectionState((state) => {
         setPhoneStatus(state.charAt(0).toUpperCase() + state.slice(1));
+        if (state === 'connected') {
+          setPhoneModalOpen(false);
+        }
       });
       hostRef.current = host;
     }
@@ -464,100 +456,24 @@ function DesktopStudio() {
   );
 
   // ----- Phone host handlers -----
-  const handleStartPeerJs = useCallback(
-    (customServer?: CustomPeerServerConfig, codeOverride?: string) => {
-      if (peerStartedRef.current && !customServer && !codeOverride) return;
-      peerStartedRef.current = true;
-      const code = codeOverride ?? peerCodeRef.current;
-      const host = getHost();
-      setPhoneStatus('Connecting');
-      setPeerCodeError(null);
-      // The copyable address is always the short phone-page URL; the code
-      // itself is never part of any URL.
-      setPeerUrl(buildPhoneConnectUrl(window.location.href));
-      host
-        .startPeerJs(customServer, peerIdForCode(code))
-        .then((peerId) => {
-          const actualCode = codeFromPeerId(peerId);
-          if (actualCode) {
-            peerCodeRef.current = actualCode;
-            setPeerCode(actualCode);
-          }
-          setPhoneStatus('Waiting for phone');
-        })
-        .catch((err: unknown) => {
-          peerStartedRef.current = false;
-          const message = errorMessage(err, '');
-          if (/unavailable-id/i.test(message)) {
-            setPeerCodeError(
-              `The phone code "${code}" is already in use by another ClickRec session. Choose a different code and use it instead.`,
-            );
-            setPhoneStatus('Phone code already in use');
-          } else {
-            setPhoneStatus('PeerJS unavailable — use Manual SDP');
-          }
-        });
-    },
-    [getHost],
-  );
-
-  const handleUseCustomCode = useCallback(
-    (rawCode: string) => {
-      const code = sanitizePeerCode(rawCode);
-      if (!isValidPeerCode(code)) {
-        setPeerCodeError(
-          'That phone code is not valid. A phone code is exactly 6 digits.',
-        );
-        return;
-      }
-      peerCodeRef.current = code;
-      setPeerCode(code);
-      setPeerCodeError(null);
-      peerStartedRef.current = false;
-      handleStartPeerJs(undefined, code);
-    },
-    [handleStartPeerJs],
-  );
-
-  const handleRegenerateCode = useCallback(() => {
-    const code = generatePeerCode();
-    peerCodeRef.current = code;
-    setPeerCode(code);
-    setPeerCodeError(null);
-    peerStartedRef.current = false;
-    handleStartPeerJs(undefined, code);
-  }, [handleStartPeerJs]);
-
-  const handleGenerateOffer = useCallback(async () => {
-    setGeneratingOffer(true);
-    setSdpError(null);
-    try {
-      const offer = await getHost().createManualOffer();
-      setOfferText(offer);
-    } catch (err) {
-      setSdpError(`Could not generate an offer: ${errorMessage(err, 'unknown error')}`);
-    } finally {
-      setGeneratingOffer(false);
-    }
+  const handleStartPeerJs = useCallback(() => {
+    if (peerStartedRef.current) return;
+    peerStartedRef.current = true;
+    const host = getHost();
+    setPhoneStatus('Connecting');
+    host
+      .startPeerJs()
+      .then((peerId) => {
+        // The QR code encodes the full connect URL, peer id included, so
+        // scanning it opens the phone page and auto-connects.
+        setPeerUrl(buildPhoneConnectUrl(window.location.href, peerId));
+        setPhoneStatus('Waiting for phone');
+      })
+      .catch(() => {
+        peerStartedRef.current = false;
+        setPhoneStatus('PeerJS unavailable');
+      });
   }, [getHost]);
-
-  const handleApplyAnswer = useCallback(async () => {
-    setSdpError(null);
-    const input = answerInput.trim();
-    try {
-      const payload = await decodeSdpPayload(input);
-      if (payload.type !== 'answer') {
-        setSdpError('Invalid SDP payload: expected an answer (CR1:/CR0:) from the phone.');
-        return;
-      }
-      await getHost().acceptManualAnswer(input);
-      setPhoneStatus('Connected');
-    } catch (err) {
-      setSdpError(
-        `Invalid SDP payload: ${errorMessage(err, 'could not decode or apply the answer.')}`,
-      );
-    }
-  }, [answerInput, getHost]);
 
   // ----- Clicker handlers -----
   const handleMicChange = useCallback(
@@ -853,6 +769,8 @@ function DesktopStudio() {
         setStorageTier(sink.getActiveTier());
         setDirectoryName(sink.getDirectoryName());
         setFolderPermissionPending(false);
+        setFolderError(null);
+        setFolderBlocked(false);
         return;
       }
       // Permission denied: fall through to picking a (different) folder.
@@ -860,14 +778,19 @@ function DesktopStudio() {
     try {
       await sink.pickDirectory();
       setFolderError(null);
+      setFolderBlocked(false);
     } catch (err) {
       // AbortError (user cancelled) is handled inside the sink and never
       // reaches here. Anything else — notably Chrome's SecurityError for
       // blocklisted folders such as Downloads itself — gets a specific hint.
+      // Chrome rejects the pick before returning any handle, so the page
+      // cannot create a subfolder inside a blocked folder itself; the user
+      // creates it with the picker's own New folder button instead.
       const name = (err as { name?: unknown } | null)?.name;
       if (name !== 'AbortError') {
+        setFolderBlocked(true);
         setFolderError(
-          'Chrome blocks some folders (such as Downloads itself). Choose or create a subfolder instead, e.g. Downloads/ClickRec.',
+          "Chrome blocks some folders (such as Downloads itself), so no folder was selected. In the folder picker, open that folder, use the picker's New folder button to create a subfolder (e.g. ClickRec), then select the subfolder.",
         );
       }
     }
@@ -949,7 +872,6 @@ function DesktopStudio() {
             activeSource={sourceKind === 'none' ? null : sourceKind}
             onToggleSource={handleToggleSource}
             onOpenPhonePanel={() => setPhoneModalOpen(true)}
-            peerCode={peerCode}
             phoneStatus={phoneStatus}
             cameraError={cameraError}
             sourceNote={sourceNote}
@@ -994,6 +916,7 @@ function DesktopStudio() {
             directoryName={directoryName}
             folderPermissionPending={folderPermissionPending}
             folderError={folderError}
+            folderBlocked={folderBlocked}
             onPickFolder={() => void handlePickFolder()}
             recordError={recordError}
           />
@@ -1013,18 +936,7 @@ function DesktopStudio() {
         onClose={() => setPhoneModalOpen(false)}
         peerUrl={peerUrl}
         peerStatus={phoneStatus}
-        peerCode={peerCode}
-        peerCodeError={peerCodeError}
-        onUseCustomCode={handleUseCustomCode}
-        onRegenerateCode={handleRegenerateCode}
         onStartPeerJs={handleStartPeerJs}
-        offerText={offerText}
-        onGenerateOffer={() => void handleGenerateOffer()}
-        answerInput={answerInput}
-        onAnswerInputChange={setAnswerInput}
-        onApplyAnswer={() => void handleApplyAnswer()}
-        sdpError={sdpError}
-        generatingOffer={generatingOffer}
       />
 
       <CalibrationModal

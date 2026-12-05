@@ -359,7 +359,7 @@ export class StorageSinkManager {
     }
 
     try {
-      const handle = await picker({ mode: 'readwrite' });
+      const handle = await picker({ mode: 'readwrite', startIn: 'downloads' });
       this.directoryHandle = handle;
       this.pendingDirectoryHandle = null;
       return handle.name;

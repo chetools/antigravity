@@ -52,35 +52,6 @@ class TestTier2Boundaries(ClickRecTestCase):
         )
         self.assertNoUncaughtPageErrors()
 
-    def test_t2_invalid_qr_sdp_payload_rejection(self) -> None:
-        self.open_studio()
-        S.first_visible(self.page, S.CONNECT_PHONE_BUTTON, description="Connect Phone button").click()
-        S.first_visible(self.page, S.DIALOG, description="Phone connect dialog")
-        S.first_visible(self.page, S.MANUAL_QR_SDP_TAB, description="Manual QR SDP tab").click()
-
-        gen_btn = S.any_visible(self.page, S.GENERATE_OFFER_BUTTON, timeout_ms=1500)
-        if gen_btn is not None:
-            gen_btn.click()
-
-        sdp_input = S.first_visible(self.page, S.SDP_INPUT_TEXTBOX, description="SDP paste input")
-        apply_btn = S.first_visible(self.page, S.APPLY_SDP_BUTTON, description="Apply SDP button")
-
-        for bad_payload in (
-            "not-an-sdp-payload-12345",
-            "CR1:AAAA",
-            "CR1:!!!invalid!!!",
-        ):
-            sdp_input.fill(bad_payload)
-            apply_btn.click()
-            S.first_visible(
-                self.page,
-                S.INVALID_SDP_ERROR_TEXT,
-                timeout_ms=4000,
-                description=f"Invalid SDP error for {bad_payload!r}",
-            )
-
-        self.assertNoUncaughtPageErrors()
-
     def test_t2_rapid_preset_and_mode_toggles(self) -> None:
         self.open_studio()
         self.wait_for_canvas_non_blank()

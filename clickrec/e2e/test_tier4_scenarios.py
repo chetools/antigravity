@@ -30,7 +30,6 @@ from playwright.sync_api import expect  # noqa: E402
 from e2e import selectors as S  # noqa: E402
 from e2e.clickcut_schema import parse_and_validate_clickcut_json  # noqa: E402
 from e2e.harness import ClickRecTestCase, SUBPATH_PREFIX, script_spy_wake_lock  # noqa: E402
-from e2e.test_tier3_combinations import pair_studio_and_phone_via_manual_sdp  # noqa: E402
 
 
 class TestTier4Scenarios(ClickRecTestCase):
@@ -115,7 +114,7 @@ class TestTier4Scenarios(ClickRecTestCase):
         self.assertNoUncaughtPageErrors()
 
     def test_t4_dual_camera_classroom_phone_plus_studio(self) -> None:
-        """Scenario 3: Dual-camera pairing via Manual QR SDP, presets, phone audio mix, live tally."""
+        """Scenario 3: Dual-camera pairing via the QR connect link, presets, phone audio mix, live tally."""
         self.open_studio()
         self.wait_for_canvas_non_blank()
 
@@ -123,11 +122,27 @@ class TestTier4Scenarios(ClickRecTestCase):
         self.open_phone("mode=phone", page=phone_page)
         S.first_visible(phone_page, S.PHONE_VIDEO_PREVIEW, description="Phone camera video")
 
-        pair_studio_and_phone_via_manual_sdp(self.page, phone_page)
+        # Pair via the QR connect link: open the pairing panel, read the
+        # copyable connect URL (mode=phone&peer=<id>), and open the phone
+        # page with exactly that query — the same URL the QR code encodes.
+        S.first_visible(self.page, S.SOURCE_PHONE_TAB, description="Phone source").click()
+        S.first_visible(self.page, S.DIALOG, description="Phone pairing dialog")
+        self.page.wait_for_function(
+            """() => {
+              const el = document.querySelector('#phone-connect-url');
+              return !!el && el.value.includes('mode=phone') && el.value.includes('peer=');
+            }""",
+            timeout=20000,
+        )
+        connect_url = self.page.locator("#phone-connect-url").input_value()
+        query = connect_url.split("?", 1)[1].split("#")[0]
+        self.open_phone(query, page=phone_page)
+        S.first_visible(phone_page, S.PHONE_VIDEO_PREVIEW, description="Phone camera video")
 
-        close_btn = S.any_visible(self.page, S.CALIBRATION_CANCEL_BUTTON, timeout_ms=1000)
-        if close_btn is not None:
-            close_btn.click()
+        # On a successful connection the pairing dialog closes by itself;
+        # dismiss it manually if it is still open (e.g. media still connecting).
+        if S.any_visible(self.page, S.DIALOG, timeout_ms=3000) is not None:
+            self.page.keyboard.press("Escape")
 
         # Cycle PiP presets and toggle Phone Audio Mix
         S.first_visible(self.page, S.PIP_PRESET_BOTTOM_RIGHT, description="1/3 Bottom-Right preset").click()

@@ -224,21 +224,50 @@ export async function decodeSdpPayload(encoded: string): Promise<SdpPayload> {
 }
 
 /**
- * Builds the short phone-page URL encoded into the desktop QR code:
- * the app URL with only `?mode=phone`. The peer code is never part of any
- * URL — the phone user types the 6-digit code shown on the desktop.
- * Any stale peer/custom-server params on the base URL are stripped.
- * (`parsePhoneConnectUrl` stays tolerant of legacy links that do carry
- * a `peer` parameter.)
+ * Builds the full phone connect URL encoded into the desktop QR code:
+ * the app URL with `?mode=phone&peer=<host PeerJS id>`, so scanning the
+ * QR opens the phone page and auto-connects to the host. When a custom
+ * PeerServer is supplied it is carried in the ph/pp/ppath/ps params;
+ * otherwise any stale params on the base URL are stripped.
  */
-export function buildPhoneConnectUrl(baseUrl: string): string {
+export function buildPhoneConnectUrl(
+  baseUrl: string,
+  peerId: string,
+  customServer?: CustomPeerServerConfig,
+): string {
+  const cleanPeerId = peerId.trim();
+  if (!cleanPeerId) {
+    throw new Error('Peer ID must be a non-empty string.');
+  }
+
   const url = new URL(baseUrl);
   url.searchParams.set('mode', 'phone');
-  url.searchParams.delete('peer');
-  url.searchParams.delete('ph');
-  url.searchParams.delete('pp');
-  url.searchParams.delete('ppath');
-  url.searchParams.delete('ps');
+  url.searchParams.set('peer', cleanPeerId);
+
+  if (customServer?.host && customServer.host.trim().length > 0) {
+    url.searchParams.set('ph', customServer.host.trim());
+    if (customServer.port !== undefined && Number.isFinite(customServer.port)) {
+      url.searchParams.set('pp', String(customServer.port));
+    } else {
+      url.searchParams.delete('pp');
+    }
+    if (customServer.path && customServer.path.trim().length > 0) {
+      url.searchParams.set('ppath', customServer.path.trim());
+    } else {
+      url.searchParams.delete('ppath');
+    }
+    if (customServer.secure !== undefined) {
+      url.searchParams.set('ps', customServer.secure ? '1' : '0');
+    } else {
+      url.searchParams.delete('ps');
+    }
+  } else {
+    url.searchParams.delete('ph');
+    url.searchParams.delete('pp');
+    url.searchParams.delete('ppath');
+    url.searchParams.delete('ps');
+  }
+
   return url.toString();
 }
 

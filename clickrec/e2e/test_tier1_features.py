@@ -35,22 +35,6 @@ from e2e.harness import (  # noqa: E402
 )
 
 
-def _extract_sdp_payload(page) -> str:
-    """Locate a generated CR1:/CR0: SDP payload string from visible dialog/page controls."""
-    val = page.evaluate(
-        """() => {
-          const re = /CR[01]:[A-Za-z0-9_-]{16,}/;
-          for (const el of document.querySelectorAll('textarea, input')) {
-            const m = (el.value || '').match(re);
-            if (m) return m[0];
-          }
-          const bodyMatch = (document.body.innerText || '').match(re);
-          return bodyMatch ? bodyMatch[0] : '';
-        }"""
-    )
-    return str(val or "")
-
-
 class TestTier1Features(ClickRecTestCase):
     """Tier 1: One dedicated opaque-box test per feature (21 features total)."""
 
@@ -87,30 +71,6 @@ class TestTier1Features(ClickRecTestCase):
         S.first_visible(phone_page, S.PHONE_STATUS_TEXT, description="Phone status text")
         self.assertNoUncaughtPageErrors()
 
-    def test_t1_a3_manual_qr_sdp_offer_generation(self) -> None:
-        self.open_studio()
-        S.first_visible(self.page, S.CONNECT_PHONE_BUTTON, description="Connect Phone button").click()
-        S.first_visible(self.page, S.DIALOG, description="Phone connect dialog")
-        S.first_visible(self.page, S.MANUAL_QR_SDP_TAB, description="Manual QR SDP tab").click()
-
-        gen_btn = S.any_visible(self.page, S.GENERATE_OFFER_BUTTON, timeout_ms=2000)
-        if gen_btn is not None:
-            gen_btn.click()
-
-        self.page.wait_for_function(
-            """() => {
-              const re = /CR[01]:[A-Za-z0-9_-]{16,}/;
-              for (const el of document.querySelectorAll('textarea, input')) {
-                if (re.test(el.value || '')) return true;
-              }
-              return re.test(document.body.innerText || '');
-            }""",
-            timeout=10000,
-        )
-        offer = _extract_sdp_payload(self.page)
-        self.assertRegex(offer, r"^CR[01]:[A-Za-z0-9_-]{16,}$")
-        self.assertNoUncaughtPageErrors()
-
     def test_t1_a5_second_local_camera_picker(self) -> None:
         self.open_studio(init_scripts=[script_two_fake_cameras()])
         S.first_visible(self.page, S.SOURCE_LOCAL_CAM_TAB, description="2nd local camera tab").click()
@@ -126,47 +86,50 @@ class TestTier1Features(ClickRecTestCase):
         second_select.select_option(value=cam_values[1])
         self.assertNoUncaughtPageErrors()
 
-    def test_t1_a8_peer_code_display_and_phone_code_entry(self) -> None:
-        # Desktop: selecting the single "Phone" source opens the pairing panel,
-        # which displays a 6-digit phone code immediately, and the copyable
-        # phone-page URL carries no peer id / code at all.
+    def test_t1_a8_qr_pairing_panel(self) -> None:
+        # Desktop: selecting the single "Phone" source opens the pairing
+        # panel. When the PeerJS cloud is reachable it shows a QR code image
+        # and a copyable connect link carrying mode=phone and the host peer
+        # id (QR auto-connect flow); when the cloud is unreachable (e.g. a
+        # sandboxed browser proxy) the panel must instead report the
+        # unavailable status gracefully, with no uncaught errors.
         self.open_studio()
         S.first_visible(self.page, S.SOURCE_PHONE_TAB, description="Phone source").click()
-        S.first_visible(self.page, S.DIALOG, description="Phone pairing dialog")
-        code_el = S.first_visible(
-            self.page, S.PEER_CODE_DISPLAY, timeout_ms=6000, description="Displayed phone code"
-        )
-        code_text = (code_el.inner_text() or "").strip()
-        self.assertRegex(code_text, r"^\d{3} \d{3}$")
-        # Custom code controls are present in the same panel.
-        S.first_visible(
-            self.page, S.CUSTOM_PEER_CODE_INPUT, description="Custom phone code input"
-        )
-        S.first_visible(
-            self.page, S.APPLY_PEER_CODE_BUTTON, description="Use custom code button"
-        )
-        url_value = self.page.locator("#phone-connect-url").input_value()
-        self.assertIn("mode=phone", url_value)
-        self.assertNotIn("peer", url_value)
-        self.assertNotIn(code_text.replace(" ", ""), url_value)
+        dialog = S.first_visible(self.page, S.DIALOG, description="Phone pairing dialog")
+        expect(dialog).to_be_visible()
 
-        # Phone: the code-entry form is the primary route (always visible) and
-        # rejects a too-short code locally (no network needed for validation).
+        qr = None
+        deadline = time.monotonic() + 25.0
+        while time.monotonic() < deadline:
+            qr = S.any_visible(self.page, S.PHONE_QR_CODE, timeout_ms=500)
+            if qr is not None:
+                break
+            if "unavailable" in (dialog.inner_text() or "").lower():
+                break
+            time.sleep(0.3)
+
+        if qr is not None:
+            self.page.wait_for_function(
+                """() => {
+                  const el = document.querySelector('#phone-connect-url');
+                  return !!el && el.value.includes('mode=phone') && el.value.includes('peer=');
+                }""",
+                timeout=5000,
+            )
+        else:
+            self.assertIn(
+                "unavailable",
+                (dialog.inner_text() or "").lower(),
+                "Pairing panel neither showed a QR code nor reported PeerJS unavailable",
+            )
+
+        # Phone: opening the app without a peer link shows the camera preview
+        # and a plain waiting status — there is no code-entry form anymore.
         phone_page = self.new_page()
         self.open_phone("mode=phone", page=phone_page)
-        code_input = S.first_visible(
-            phone_page, S.PHONE_PEER_CODE_INPUT, description="Phone code input"
-        )
-        code_input.fill("12")
-        S.first_visible(
-            phone_page, S.PHONE_PEER_CODE_CONNECT_BUTTON, description="Connect button"
-        ).click()
-        S.first_visible(
-            phone_page,
-            S.INVALID_SDP_ERROR_TEXT,
-            timeout_ms=4000,
-            description="Invalid phone code alert",
-        )
+        S.first_visible(phone_page, S.PHONE_VIDEO_PREVIEW, description="Phone camera video")
+        S.first_visible(phone_page, S.PHONE_STATUS_TEXT, description="Phone waiting status")
+        self.assertEqual(phone_page.locator("form").count(), 0)
         self.assertNoUncaughtPageErrors()
 
     def test_t1_a9_source_switch_restores_second_camera(self) -> None:

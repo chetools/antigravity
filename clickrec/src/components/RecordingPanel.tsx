@@ -27,6 +27,7 @@ export interface RecordingPanelProps {
   directoryName: string | null;
   folderPermissionPending: boolean;
   folderError: string | null;
+  folderBlocked?: boolean;
   onPickFolder: () => void;
   recordError: string | null;
 }
@@ -59,6 +60,7 @@ export function RecordingPanel({
   directoryName,
   folderPermissionPending,
   folderError,
+  folderBlocked,
   onPickFolder,
   recordError,
 }: RecordingPanelProps) {
@@ -150,6 +152,16 @@ export function RecordingPanel({
           <p role="alert" className="text-sm text-[var(--rec-red)]">
             {folderError}
           </p>
+        )}
+        {folderBlocked && (
+          <button
+            type="button"
+            data-testid="pick-folder-retry-btn"
+            onClick={onPickFolder}
+            className="self-start rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium"
+          >
+            Choose a different folder
+          </button>
         )}
         <span
           data-testid="recordings-folder-name"
