@@ -29,7 +29,6 @@ from e2e.harness import (  # noqa: E402
     script_abort_directory_picker,
     script_deny_media_permission,
     script_empty_media_devices,
-    script_mock_display_media,
     script_two_fake_cameras,
 )
 
@@ -207,15 +206,6 @@ class TestTier2Boundaries(ClickRecTestCase):
 
         self.page.wait_for_function("() => window.__e2eDirectoryPickerCalls >= 1", timeout=4000)
         S.first_visible(self.page, S.STORAGE_TIER_INDICATOR, description="Fallback storage tier indicator")
-        self.assertNoUncaughtPageErrors()
-
-    def test_t2_display_media_user_cancel_graceful(self) -> None:
-        self.open_studio(init_scripts=[script_mock_display_media(reject=True)])
-        S.first_visible(self.page, S.SOURCE_VDO_TAB, description="VDO.Ninja tab selector").click()
-        capture_btn = S.any_visible(self.page, S.VDO_START_CAPTURE_BUTTON, timeout_ms=2000)
-        if capture_btn is not None:
-            capture_btn.click()
-        self.wait_for_canvas_non_blank()
         self.assertNoUncaughtPageErrors()
 
     def test_t2_duplicate_second_camera_warning(self) -> None:

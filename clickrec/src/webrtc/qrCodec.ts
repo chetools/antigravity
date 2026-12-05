@@ -224,47 +224,21 @@ export async function decodeSdpPayload(encoded: string): Promise<SdpPayload> {
 }
 
 /**
- * Builds the `?mode=phone&peer=<id>` URL encoded into the one-scan QR code,
- * preserving the base path and optionally embedding custom PeerServer params.
+ * Builds the short phone-page URL encoded into the desktop QR code:
+ * the app URL with only `?mode=phone`. The peer code is never part of any
+ * URL — the phone user types the 6-digit code shown on the desktop.
+ * Any stale peer/custom-server params on the base URL are stripped.
+ * (`parsePhoneConnectUrl` stays tolerant of legacy links that do carry
+ * a `peer` parameter.)
  */
-export function buildPhoneConnectUrl(
-  baseUrl: string,
-  peerId: string,
-  customServer?: CustomPeerServerConfig,
-): string {
-  const cleanPeerId = peerId.trim();
-  if (!cleanPeerId) {
-    throw new Error('Peer ID must be a non-empty string.');
-  }
-
+export function buildPhoneConnectUrl(baseUrl: string): string {
   const url = new URL(baseUrl);
   url.searchParams.set('mode', 'phone');
-  url.searchParams.set('peer', cleanPeerId);
-
-  if (customServer?.host && customServer.host.trim().length > 0) {
-    url.searchParams.set('ph', customServer.host.trim());
-    if (customServer.port !== undefined && Number.isFinite(customServer.port)) {
-      url.searchParams.set('pp', String(customServer.port));
-    } else {
-      url.searchParams.delete('pp');
-    }
-    if (customServer.path && customServer.path.trim().length > 0) {
-      url.searchParams.set('ppath', customServer.path.trim());
-    } else {
-      url.searchParams.delete('ppath');
-    }
-    if (customServer.secure !== undefined) {
-      url.searchParams.set('ps', customServer.secure ? '1' : '0');
-    } else {
-      url.searchParams.delete('ps');
-    }
-  } else {
-    url.searchParams.delete('ph');
-    url.searchParams.delete('pp');
-    url.searchParams.delete('ppath');
-    url.searchParams.delete('ps');
-  }
-
+  url.searchParams.delete('peer');
+  url.searchParams.delete('ph');
+  url.searchParams.delete('pp');
+  url.searchParams.delete('ppath');
+  url.searchParams.delete('ps');
   return url.toString();
 }
 

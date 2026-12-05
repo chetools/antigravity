@@ -25,6 +25,8 @@ export interface RecordingPanelProps {
   clickCutExport: ClickCutExportInfo | null;
   storageTier: StorageTier;
   directoryName: string | null;
+  folderPermissionPending: boolean;
+  folderError: string | null;
   onPickFolder: () => void;
   recordError: string | null;
 }
@@ -55,6 +57,8 @@ export function RecordingPanel({
   clickCutExport,
   storageTier,
   directoryName,
+  folderPermissionPending,
+  folderError,
   onPickFolder,
   recordError,
 }: RecordingPanelProps) {
@@ -127,18 +131,33 @@ export function RecordingPanel({
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          data-testid="pick-folder-btn"
-          onClick={onPickFolder}
-          className="rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium"
+      <div className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Save recordings to folder</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="pick-folder-btn"
+            onClick={onPickFolder}
+            className="rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium"
+          >
+            {folderPermissionPending ? 'Reconnect Folder' : 'Choose Folder'}
+          </button>
+          <span data-testid="storage-tier" className="text-sm text-[var(--text-secondary)]">
+            Storage: {TIER_LABELS[storageTier]}
+          </span>
+        </div>
+        {folderError && (
+          <p role="alert" className="text-sm text-[var(--rec-red)]">
+            {folderError}
+          </p>
+        )}
+        <span
+          data-testid="recordings-folder-name"
+          className="text-sm text-[var(--text-secondary)]"
         >
-          Choose Folder
-        </button>
-        <span data-testid="storage-tier" className="text-sm text-[var(--text-secondary)]">
-          Storage: {TIER_LABELS[storageTier]}
-          {directoryName ? ` (${directoryName})` : ''}
+          {directoryName
+            ? `Folder: ${directoryName}${folderPermissionPending ? ' (click Reconnect Folder to grant access again)' : ''}`
+            : 'No folder chosen — recordings fall back to browser storage.'}
         </span>
       </div>
 

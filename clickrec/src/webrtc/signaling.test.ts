@@ -102,14 +102,21 @@ const peerMock = vi.hoisted(() => {
     createdMediaConns: FakeMediaConnection[] = [];
     createdDataConns: FakeDataConnection[] = [];
 
-    constructor(options?: unknown) {
+    requestedId: string | null = null;
+
+    constructor(idOrOptions?: unknown, maybeOptions?: unknown) {
       super();
       if (state.constructorError) {
         const err = state.constructorError;
         state.constructorError = null;
         throw err;
       }
-      this.options = options;
+      if (typeof idOrOptions === 'string') {
+        this.requestedId = idOrOptions;
+        this.options = maybeOptions;
+      } else {
+        this.options = idOrOptions;
+      }
       state.instances.push(this);
     }
 
@@ -578,6 +585,31 @@ describe('signaling.ts — PhoneHostSession & PhoneClientSession', () => {
       expect(states).toEqual(['connecting', 'error']);
 
       client.dispose();
+    });
+  });
+
+  describe('Explicit peer ID (short code) registration', () => {
+    it('startPeerJs with an explicit id registers that id and resolves with it on open', async () => {
+      const host = new PhoneHostSession();
+      const startPromise = host.startPeerJs(undefined, 'clickrec-k7x2pq');
+      expect(peerMock.state.instances).toHaveLength(1);
+      const peer = peerMock.state.instances[0];
+      expect(peer.requestedId).toBe('clickrec-k7x2pq');
+      peer.emit('open', 'clickrec-k7x2pq');
+      await expect(startPromise).resolves.toBe('clickrec-k7x2pq');
+      expect(host.getPeerId()).toBe('clickrec-k7x2pq');
+      host.dispose();
+    });
+
+    it('startPeerJs rejects with the unavailable-id error when the id is taken', async () => {
+      const host = new PhoneHostSession();
+      const startPromise = host.startPeerJs(undefined, 'clickrec-taken1');
+      const rejectionCheck = expect(startPromise).rejects.toThrow(/unavailable-id/);
+      const peer = peerMock.state.instances[0];
+      peer.emit('error', { type: 'unavailable-id', message: 'ID "clickrec-taken1" is taken' });
+      await rejectionCheck;
+      expect(host.getState()).toBe('error');
+      host.dispose();
     });
   });
 

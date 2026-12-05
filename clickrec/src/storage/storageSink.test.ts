@@ -693,3 +693,46 @@ describe('WakeLockManager', () => {
     expect(manager.isActive()).toBe(false);
   });
 });
+
+describe('StorageSinkManager directory restore (IndexedDB-persisted handle)', () => {
+  function handleWithPermission(
+    name: string,
+    queryResult: 'granted' | 'prompt' | 'denied',
+    requestResult: 'granted' | 'prompt' | 'denied',
+  ): FileSystemDirectoryHandle {
+    return {
+      kind: 'directory',
+      name,
+      queryPermission: vi.fn(async () => queryResult),
+      requestPermission: vi.fn(async () => requestResult),
+    } as unknown as FileSystemDirectoryHandle;
+  }
+
+  it('adopts a restored handle immediately when permission is granted', async () => {
+    const sink = new StorageSinkManager({});
+    const handle = handleWithPermission('Lectures', 'granted', 'granted');
+    await expect(sink.adoptStoredDirectory(handle)).resolves.toBe('granted');
+    expect(sink.getDirectoryHandle()).toBe(handle);
+    expect(sink.getActiveTier()).toBe('fs-access');
+    expect(sink.getPendingDirectoryName()).toBeNull();
+  });
+
+  it('holds a restored handle as pending on prompt, then activates on request', async () => {
+    const sink = new StorageSinkManager({});
+    const handle = handleWithPermission('Lectures', 'prompt', 'granted');
+    await expect(sink.adoptStoredDirectory(handle)).resolves.toBe('prompt');
+    expect(sink.getDirectoryHandle()).toBeNull();
+    expect(sink.getPendingDirectoryName()).toBe('Lectures');
+    await expect(sink.requestPendingDirectoryPermission()).resolves.toBe(true);
+    expect(sink.getDirectoryHandle()).toBe(handle);
+    expect(sink.getPendingDirectoryName()).toBeNull();
+  });
+
+  it('keeps the handle pending when permission is denied', async () => {
+    const sink = new StorageSinkManager({});
+    const handle = handleWithPermission('Lectures', 'prompt', 'denied');
+    await expect(sink.adoptStoredDirectory(handle, true)).resolves.toBe('denied');
+    expect(sink.getDirectoryHandle()).toBeNull();
+    expect(sink.getPendingDirectoryName()).toBe('Lectures');
+  });
+});

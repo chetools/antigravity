@@ -25,8 +25,8 @@ interface PendingCalibration {
  * Manages the Web Audio graph for ClickRec:
  * - Selectable mic (with AEC/NS/AGC disabled) split to:
  *   1) AudioWorkletNode('clicker-processor') -> silent GainNode(0) -> destination
- *   2) micRecGain(1) -> recDest (MediaStreamAudioDestinationNode)
- * - Optional phone WebRTC audio -> phoneRecGain(0|1) -> recDest ONLY
+ *   2) micRecGain(1) -> recAnalyser -> recDest (MediaStreamAudioDestinationNode)
+ * - Optional phone WebRTC audio -> phoneRecGain(0|1) -> recAnalyser -> recDest ONLY
  *   (never routed to speakers or the clicker detector)
  * - Optional chime synth (440–780 Hz sine) -> ctx.destination ONLY
  *   (never routed to recDest) with an immediate 350 ms worklet mute gate
@@ -38,6 +38,8 @@ export class AudioEngine {
   private micRecGain: GainNode | null = null;
   private phoneRecGain: GainNode | null = null;
   private recDest: MediaStreamAudioDestinationNode | null = null;
+
+  private recAnalyser: AnalyserNode | null = null;
 
   private micStream: MediaStream | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
@@ -164,16 +166,24 @@ export class AudioEngine {
         workletNode.connect(silentGain);
         silentGain.connect(ctx.destination);
 
-        // Recording mix destination
+        // Recording mix destination. The mix gains feed recDest through an
+        // AnalyserNode (in series, audio passes through unchanged) so the UI
+        // can draw a live waveform of exactly what is being recorded.
+        // Note: a MediaStreamAudioDestinationNode has no outputs, so the
+        // analyser cannot be tapped off recDest itself.
         const recDest = ctx.createMediaStreamDestination();
+
+        const recAnalyser = ctx.createAnalyser();
+        recAnalyser.fftSize = 2048;
+        recAnalyser.connect(recDest);
 
         const micRecGain = ctx.createGain();
         micRecGain.gain.value = 1;
-        micRecGain.connect(recDest);
+        micRecGain.connect(recAnalyser);
 
         const phoneRecGain = ctx.createGain();
         phoneRecGain.gain.value = this.phoneMixEnabled ? 1 : 0;
-        phoneRecGain.connect(recDest);
+        phoneRecGain.connect(recAnalyser);
 
         workletNode.port.onmessage = (
           event: MessageEvent<WorkletOutboundMessage>,
@@ -185,6 +195,7 @@ export class AudioEngine {
         this.workletNode = workletNode;
         this.silentGain = silentGain;
         this.recDest = recDest;
+        this.recAnalyser = recAnalyser;
         this.micRecGain = micRecGain;
         this.phoneRecGain = phoneRecGain;
 
@@ -408,6 +419,21 @@ export class AudioEngine {
     return this.recDest?.stream.getAudioTracks()[0] ?? null;
   }
 
+  /** The MediaStream that carries exactly the audio being recorded (the recDest mix). */
+  getRecordingStream(): MediaStream | null {
+    return this.recDest?.stream ?? null;
+  }
+
+  /**
+   * The AnalyserNode sitting in series in the recording mix (both rec gains
+   * feed recDest through it). It only *observes* the mix — the mic/phone
+   * routing into recDest and the chime's exclusion from recDest are
+   * unchanged. Null until the engine is initialized.
+   */
+  getRecordingAnalyser(): AnalyserNode | null {
+    return this.recAnalyser;
+  }
+
   onClick(cb: (detection: ClickerDetection) => void): () => void {
     this.clickListeners.add(cb);
     return () => {
@@ -473,6 +499,7 @@ export class AudioEngine {
       this.micRecGain,
       this.phoneRecGain,
       this.recDest,
+      this.recAnalyser,
     ]) {
       if (node) {
         try {
@@ -483,6 +510,7 @@ export class AudioEngine {
       }
     }
 
+    this.recAnalyser = null;
     this.silentGain = null;
     this.micRecGain = null;
     this.phoneRecGain = null;

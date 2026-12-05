@@ -29,7 +29,6 @@ from e2e.clickcut_schema import parse_and_validate_clickcut_json  # noqa: E402
 from e2e.harness import (  # noqa: E402
     REPO_ROOT,
     ClickRecTestCase,
-    script_mock_display_media,
     script_spy_audio_constraints,
     script_spy_wake_lock,
     script_two_fake_cameras,
@@ -112,19 +111,6 @@ class TestTier1Features(ClickRecTestCase):
         self.assertRegex(offer, r"^CR[01]:[A-Za-z0-9_-]{16,}$")
         self.assertNoUncaughtPageErrors()
 
-    def test_t1_a4_vdo_tab_capture_and_detach(self) -> None:
-        self.open_studio(init_scripts=[script_mock_display_media(reject=False)])
-        S.first_visible(self.page, S.SOURCE_VDO_TAB, description="VDO.Ninja tab capture selector").click()
-        capture_btn = S.any_visible(self.page, S.VDO_START_CAPTURE_BUTTON, timeout_ms=2000)
-        if capture_btn is not None:
-            capture_btn.click()
-
-        self.page.wait_for_function("() => window.__e2eDisplayTrackActive === true", timeout=6000)
-        # Trigger track.onended and verify clean detach with zero uncaught errors
-        self.page.evaluate("() => window.__e2eStopDisplayTrack()")
-        self.page.wait_for_function("() => window.__e2eDisplayTrackActive === false", timeout=4000)
-        self.assertNoUncaughtPageErrors()
-
     def test_t1_a5_second_local_camera_picker(self) -> None:
         self.open_studio(init_scripts=[script_two_fake_cameras()])
         S.first_visible(self.page, S.SOURCE_LOCAL_CAM_TAB, description="2nd local camera tab").click()
@@ -138,6 +124,70 @@ class TestTier1Features(ClickRecTestCase):
             f"Expected at least 2 camera options in 2nd camera picker, got: {cam_values}",
         )
         second_select.select_option(value=cam_values[1])
+        self.assertNoUncaughtPageErrors()
+
+    def test_t1_a8_peer_code_display_and_phone_code_entry(self) -> None:
+        # Desktop: selecting the single "Phone" source opens the pairing panel,
+        # which displays a 6-digit phone code immediately, and the copyable
+        # phone-page URL carries no peer id / code at all.
+        self.open_studio()
+        S.first_visible(self.page, S.SOURCE_PHONE_TAB, description="Phone source").click()
+        S.first_visible(self.page, S.DIALOG, description="Phone pairing dialog")
+        code_el = S.first_visible(
+            self.page, S.PEER_CODE_DISPLAY, timeout_ms=6000, description="Displayed phone code"
+        )
+        code_text = (code_el.inner_text() or "").strip()
+        self.assertRegex(code_text, r"^\d{3} \d{3}$")
+        # Custom code controls are present in the same panel.
+        S.first_visible(
+            self.page, S.CUSTOM_PEER_CODE_INPUT, description="Custom phone code input"
+        )
+        S.first_visible(
+            self.page, S.APPLY_PEER_CODE_BUTTON, description="Use custom code button"
+        )
+        url_value = self.page.locator("#phone-connect-url").input_value()
+        self.assertIn("mode=phone", url_value)
+        self.assertNotIn("peer", url_value)
+        self.assertNotIn(code_text.replace(" ", ""), url_value)
+
+        # Phone: the code-entry form is the primary route (always visible) and
+        # rejects a too-short code locally (no network needed for validation).
+        phone_page = self.new_page()
+        self.open_phone("mode=phone", page=phone_page)
+        code_input = S.first_visible(
+            phone_page, S.PHONE_PEER_CODE_INPUT, description="Phone code input"
+        )
+        code_input.fill("12")
+        S.first_visible(
+            phone_page, S.PHONE_PEER_CODE_CONNECT_BUTTON, description="Connect button"
+        ).click()
+        S.first_visible(
+            phone_page,
+            S.INVALID_SDP_ERROR_TEXT,
+            timeout_ms=4000,
+            description="Invalid phone code alert",
+        )
+        self.assertNoUncaughtPageErrors()
+
+    def test_t1_a9_source_switch_restores_second_camera(self) -> None:
+        # Toggling the 2nd-camera source off and back on must restore it
+        # (its picker selection and stream wiring survive the toggle).
+        self.open_studio(init_scripts=[script_two_fake_cameras()])
+        toggle = S.first_visible(self.page, S.SOURCE_LOCAL_CAM_TAB, description="2nd local camera toggle")
+        toggle.click()
+        second_select = S.first_visible(
+            self.page, S.SECOND_CAMERA_SELECT, description="Second local camera select"
+        )
+        cam_values = self.wait_for_select_options(second_select, min_options=2, timeout_ms=5000)
+        second_select.select_option(value=cam_values[1])
+
+        toggle.click()  # off: picker hides, connection is kept
+        toggle.click()  # on again: source restored
+        restored = S.first_visible(
+            self.page, S.SECOND_CAMERA_SELECT, description="Restored second camera select"
+        )
+        self.assertEqual(restored.input_value(), cam_values[1])
+        self.wait_for_canvas_non_blank()
         self.assertNoUncaughtPageErrors()
 
     def test_t1_a6_pip_canvas_and_four_presets(self) -> None:
@@ -341,6 +391,23 @@ class TestTier1Features(ClickRecTestCase):
         self.open_studio()
         S.first_visible(self.page, S.STORAGE_FOLDER_BUTTON, description="Choose storage folder button")
         S.first_visible(self.page, S.STORAGE_TIER_INDICATOR, description="Active storage tier indicator")
+        folder_name = S.first_visible(
+            self.page, S.RECORDINGS_FOLDER_NAME, description="Recordings folder setting"
+        )
+        self.assertIn("No folder chosen", folder_name.inner_text())
+        self.assertNoUncaughtPageErrors()
+
+    def test_t1_c6_live_audio_waveform(self) -> None:
+        # The recording-audio waveform is present and stays live once the
+        # clicker is armed (audio engine running).
+        self.open_studio()
+        waveform = S.first_visible(
+            self.page, S.AUDIO_WAVEFORM, description="Recording audio waveform"
+        )
+        expect(waveform).to_be_visible()
+        S.first_visible(self.page, S.ARM_CLICKER_TOGGLE, description="Arm clicker").click()
+        self.page.wait_for_timeout(600)
+        expect(waveform).to_be_visible()
         self.assertNoUncaughtPageErrors()
 
     # ------------------------------------------------------------------

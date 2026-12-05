@@ -269,7 +269,10 @@ export class PhoneHostSession {
    * Connects to PeerJS signaling (public cloud or optional custom PeerServer),
    * resolves with the host Peer ID for QR encoding, and waits for phone calls.
    */
-  async startPeerJs(customServer?: CustomPeerServerConfig): Promise<string> {
+  async startPeerJs(
+    customServer?: CustomPeerServerConfig,
+    peerId?: string,
+  ): Promise<string> {
     if (this.disposed) {
       throw new Error('PhoneHostSession has been disposed.');
     }
@@ -293,7 +296,9 @@ export class PhoneHostSession {
 
     let peer: Peer;
     try {
-      peer = new Peer(buildPeerOptions(customServer));
+      const options = buildPeerOptions(customServer);
+      const explicitId = typeof peerId === 'string' ? peerId.trim() : '';
+      peer = explicitId ? new Peer(explicitId, options) : new Peer(options);
     } catch (err) {
       const msg = formatPeerError(err);
       if (!this.disposed && this.sessionNonce === nonce) {

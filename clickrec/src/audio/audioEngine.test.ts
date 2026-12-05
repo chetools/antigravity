@@ -137,6 +137,18 @@ class FakeGainNode extends FakeAudioNode {
   }
 }
 
+class FakeAnalyserNode extends FakeAudioNode {
+  fftSize = 2048;
+
+  constructor(label = 'analyser') {
+    super(label);
+  }
+
+  getByteTimeDomainData(array: Uint8Array): void {
+    array.fill(128);
+  }
+}
+
 class FakeOscillatorNode extends FakeAudioNode {
   type: OscillatorType = 'sine';
   readonly frequency = new FakeAudioParam(440);
@@ -242,6 +254,7 @@ class FakeAudioContext {
   readonly oscillators: FakeOscillatorNode[] = [];
   readonly sources: FakeMediaStreamSourceNode[] = [];
   readonly destinations: FakeMediaStreamDestinationNode[] = [];
+  readonly analysers: FakeAnalyserNode[] = [];
   resumeCalls = 0;
   closeCalls = 0;
   readonly audioWorklet: {
@@ -282,6 +295,12 @@ class FakeAudioContext {
   createGain(): FakeGainNode {
     const node = new FakeGainNode(`gain#${this.gainNodes.length + 1}`);
     this.gainNodes.push(node);
+    return node;
+  }
+
+  createAnalyser(): FakeAnalyserNode {
+    const node = new FakeAnalyserNode();
+    this.analysers.push(node);
     return node;
   }
 
@@ -569,7 +588,8 @@ describe('AudioEngine', () => {
       expect(phoneSource.connections.has(worklet)).toBe(false);
       expect(phoneSource.connections.has(ctx.destination)).toBe(false);
       expect(phoneRecGain.gain.value).toBe(1);
-      expect(Array.from(phoneRecGain.connections)).toEqual([recDest]);
+      expect(Array.from(phoneRecGain.connections)).toEqual([ctx.analysers[0]]);
+      expect(Array.from(ctx.analysers[0].connections)).toEqual([recDest]);
 
       // Clearing phone stream disconnects that single source with zero leaked connections
       engine.setPhoneAudioStream(null);
@@ -946,9 +966,12 @@ describe('AudioEngine', () => {
       expect(silentGain.gain.value).toBe(0);
       expect(Array.from(silentGain.connections)).toEqual([ctx.destination]);
       expect(micRecGain.gain.value).toBe(1);
-      expect(Array.from(micRecGain.connections)).toEqual([recDest]);
+      expect(Array.from(micRecGain.connections)).toEqual([ctx.analysers[0]]);
       expect(phoneRecGain.gain.value).toBe(0);
-      expect(Array.from(phoneRecGain.connections)).toEqual([recDest]);
+      expect(Array.from(phoneRecGain.connections)).toEqual([ctx.analysers[0]]);
+      expect(Array.from(ctx.analysers[0].connections)).toEqual([recDest]);
+      expect(engine.getRecordingAnalyser()).toBe(ctx.analysers[0]);
+      expect(engine.getRecordingStream()).not.toBeNull();
 
       // 4) Chime synth for start/stop/marker routes STRICTLY to ctx.destination (NEVER recDest)
       //    and posts 350 ms worklet mute gate immediately
@@ -1329,7 +1352,8 @@ describe('AudioEngine', () => {
       expect(phoneSources2).toHaveLength(1);
       expect(Array.from(phoneSources2[0].connections)).toEqual([phoneRecGain2]);
       expect(phoneRecGain2.gain.value).toBe(1);
-      expect(Array.from(phoneRecGain2.connections)).toEqual([recDest2]);
+      expect(Array.from(phoneRecGain2.connections)).toEqual([ctx2.analysers[0]]);
+      expect(Array.from(ctx2.analysers[0].connections)).toEqual([recDest2]);
       expect(mic2.getAudioTracks()[0].stopped).toBe(false);
 
       await engine.dispose();

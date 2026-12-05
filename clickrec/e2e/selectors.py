@@ -77,9 +77,10 @@ def any_visible(
 # ---------------------------------------------------------------------------
 
 STUDIO_HEADING: list[tuple[str, CandidateFactory]] = [
+    # The studio has no visible title heading; the root testid is the anchor.
+    ("testid=studio-root", lambda p: p.get_by_test_id("studio-root")),
     ("role=heading(/clickrec/i)", lambda p: p.get_by_role("heading", name=re.compile(r"clickrec", re.I))),
     ("text(/clickrec/i)", lambda p: p.get_by_text(re.compile(r"clickrec", re.I))),
-    ("testid=studio-root", lambda p: p.get_by_test_id("studio-root")),
 ]
 
 COMPOSITOR_CANVAS: list[tuple[str, CandidateFactory]] = [
@@ -106,36 +107,58 @@ SECOND_CAMERA_SELECT: list[tuple[str, CandidateFactory]] = [
 ]
 
 SOURCE_PHONE_TAB: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/phone|webrtc/i)", lambda p: p.get_by_role("button", name=re.compile(r"phone|webrtc", re.I))),
-    ("role=tab(/phone|webrtc/i)", lambda p: p.get_by_role("tab", name=re.compile(r"phone|webrtc", re.I))),
-    ("role=radio(/phone|webrtc/i)", lambda p: p.get_by_role("radio", name=re.compile(r"phone|webrtc", re.I))),
     ("testid=source-phone", lambda p: p.get_by_test_id("source-phone")),
-]
-
-SOURCE_VDO_TAB: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/vdo|tab.*capture|screen.*share|capture.*tab/i)", lambda p: p.get_by_role("button", name=re.compile(r"vdo|tab.*capture|screen.*share|capture.*tab", re.I))),
-    ("role=tab(/vdo|tab.*capture|screen/i)", lambda p: p.get_by_role("tab", name=re.compile(r"vdo|tab.*capture|screen", re.I))),
-    ("role=radio(/vdo|tab.*capture|screen/i)", lambda p: p.get_by_role("radio", name=re.compile(r"vdo|tab.*capture|screen", re.I))),
-    ("testid=source-vdo", lambda p: p.get_by_test_id("source-vdo")),
+    ("role=switch(/^phone/i)", lambda p: p.get_by_role("switch", name=re.compile(r"^phone", re.I))),
+    ("role=tab(/^phone$/i)", lambda p: p.get_by_role("tab", name=re.compile(r"^phone$", re.I))),
 ]
 
 SOURCE_LOCAL_CAM_TAB: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/2nd.*cam|second.*cam|local.*cam|continuity/i)", lambda p: p.get_by_role("button", name=re.compile(r"2nd.*cam|second.*cam|local.*cam|continuity", re.I))),
-    ("role=tab(/2nd.*cam|second.*cam|local.*cam|continuity/i)", lambda p: p.get_by_role("tab", name=re.compile(r"2nd.*cam|second.*cam|local.*cam|continuity", re.I))),
-    ("role=radio(/2nd.*cam|second.*cam|local.*cam|continuity/i)", lambda p: p.get_by_role("radio", name=re.compile(r"2nd.*cam|second.*cam|local.*cam|continuity", re.I))),
     ("testid=source-local-camera", lambda p: p.get_by_test_id("source-local-camera")),
-]
-
-SOURCE_NONE_TAB: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/^(none|off|no secondary)$/i)", lambda p: p.get_by_role("button", name=re.compile(r"^(none|off|no secondary)$", re.I))),
-    ("role=tab(/^(none|off)$/i)", lambda p: p.get_by_role("tab", name=re.compile(r"^(none|off)$", re.I))),
-    ("role=radio(/^(none|off)$/i)", lambda p: p.get_by_role("radio", name=re.compile(r"^(none|off)$", re.I))),
-    ("testid=source-none", lambda p: p.get_by_test_id("source-none")),
+    ("role=switch(/2nd.*cam|local.*cam/i)", lambda p: p.get_by_role("switch", name=re.compile(r"2nd.*cam|local.*cam", re.I))),
+    ("role=tab(/2nd.*cam|second.*cam|local.*cam|continuity/i)", lambda p: p.get_by_role("tab", name=re.compile(r"2nd.*cam|second.*cam|local.*cam|continuity", re.I))),
 ]
 
 CONNECT_PHONE_BUTTON: list[tuple[str, CandidateFactory]] = [
+    # Single phone entry point: selecting the "Phone" secondary source opens
+    # the pairing panel (QR code, phone code, manual SDP).
+    ("testid=source-phone", lambda p: p.get_by_test_id("source-phone")),
+    ("role=tab(/^phone$/i)", lambda p: p.get_by_role("tab", name=re.compile(r"^phone$", re.I))),
     ("role=button(/connect.*phone|pair.*phone|phone.*qr|qr.*code/i)", lambda p: p.get_by_role("button", name=re.compile(r"connect.*phone|pair.*phone|phone.*qr|qr.*code", re.I))),
-    ("testid=connect-phone-btn", lambda p: p.get_by_test_id("connect-phone-btn")),
+    ("testid=phone-panel-open-btn", lambda p: p.get_by_test_id("phone-panel-open-btn")),
+]
+
+PEER_CODE_DISPLAY: list[tuple[str, CandidateFactory]] = [
+    ("testid=peer-code", lambda p: p.get_by_test_id("peer-code")),
+]
+
+CUSTOM_PEER_CODE_INPUT: list[tuple[str, CandidateFactory]] = [
+    ("label(/custom.*phone.*code|custom.*peer.*code/i)", lambda p: p.get_by_label(re.compile(r"custom.*(phone|peer).*code", re.I))),
+    ("testid=custom-peer-code-input", lambda p: p.get_by_test_id("custom-peer-code-input")),
+]
+
+APPLY_PEER_CODE_BUTTON: list[tuple[str, CandidateFactory]] = [
+    ("role=button(/use this code/i)", lambda p: p.get_by_role("button", name=re.compile(r"use this code", re.I))),
+    ("testid=apply-peer-code-btn", lambda p: p.get_by_test_id("apply-peer-code-btn")),
+]
+
+PHONE_PEER_CODE_INPUT: list[tuple[str, CandidateFactory]] = [
+    ("label(/phone code/i)", lambda p: p.get_by_label(re.compile(r"phone code", re.I))),
+    ("testid=peer-code-input", lambda p: p.get_by_test_id("peer-code-input")),
+]
+
+PHONE_PEER_CODE_CONNECT_BUTTON: list[tuple[str, CandidateFactory]] = [
+    ("testid=peer-code-connect-btn", lambda p: p.get_by_test_id("peer-code-connect-btn")),
+    ("role=button(/^connect$/i)", lambda p: p.get_by_role("button", name=re.compile(r"^connect$", re.I))),
+]
+
+AUDIO_WAVEFORM: list[tuple[str, CandidateFactory]] = [
+    ("testid=audio-waveform", lambda p: p.get_by_test_id("audio-waveform")),
+    ("role=img(/waveform/i)", lambda p: p.get_by_role("img", name=re.compile(r"waveform", re.I))),
+]
+
+RECORDINGS_FOLDER_NAME: list[tuple[str, CandidateFactory]] = [
+    ("testid=recordings-folder-name", lambda p: p.get_by_test_id("recordings-folder-name")),
+    ("text(/no folder chosen|folder:/i)", lambda p: p.get_by_text(re.compile(r"no folder chosen|folder:", re.I))),
 ]
 
 MANUAL_QR_SDP_TAB: list[tuple[str, CandidateFactory]] = [
@@ -160,12 +183,6 @@ APPLY_SDP_BUTTON: list[tuple[str, CandidateFactory]] = [
     ("role=button(/apply.*answer|accept.*answer|apply.*offer|accept.*offer|create.*answer|generate.*answer|connect|apply|accept/i)", lambda p: p.get_by_role("button", name=re.compile(r"apply.*answer|accept.*answer|apply.*offer|accept.*offer|create.*answer|generate.*answer|connect|apply|accept", re.I))),
     ("testid=apply-sdp-btn", lambda p: p.get_by_test_id("apply-sdp-btn")),
 ]
-
-VDO_START_CAPTURE_BUTTON: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/share.*tab|capture.*tab|select.*tab|start.*capture|vdo/i)", lambda p: p.get_by_role("button", name=re.compile(r"share.*tab|capture.*tab|select.*tab|start.*capture|vdo", re.I))),
-    ("testid=vdo-capture-btn", lambda p: p.get_by_test_id("vdo-capture-btn")),
-]
-
 
 # ---------------------------------------------------------------------------
 # A6–A7: PiP Presets & Freeform Layout

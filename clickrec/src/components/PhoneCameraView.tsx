@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PhoneStatusPacket } from '../types/clickrec';
 import { openPhoneRearCamera, stopStream } from '../sources/cameraSources';
 import { PhoneClientSession } from '../webrtc/signaling';
-import { generateQrDataUrl, parsePhoneConnectUrl } from '../webrtc/qrCodec';
+import { parsePhoneConnectUrl } from '../webrtc/qrCodec';
+import { isValidPeerCode, peerIdForCode, sanitizePeerCode } from '../webrtc/peerCode';
 import { WakeLockManager } from '../utils/wakeLock';
 import { formatElapsedMmSs } from './ClassroomFeedbackHud';
 
@@ -21,9 +22,11 @@ export function PhoneCameraView() {
   const [baseStatus, setBaseStatus] = useState('Standby');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [showManual, setShowManual] = useState(false);
+  const [codeInput, setCodeInput] = useState('');
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [offerInput, setOfferInput] = useState('');
   const [answerText, setAnswerText] = useState('');
-  const [answerQrUrl, setAnswerQrUrl] = useState('');
+
   const [sdpError, setSdpError] = useState<string | null>(null);
 
   const getSession = useCallback((): PhoneClientSession => {
@@ -112,24 +115,6 @@ export function PhoneCameraView() {
     };
   }, [attachStream, getSession]);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (answerText) {
-      generateQrDataUrl(answerText)
-        .then((url) => {
-          if (!cancelled) setAnswerQrUrl(url);
-        })
-        .catch(() => {
-          if (!cancelled) setAnswerQrUrl('');
-        });
-    } else {
-      setAnswerQrUrl('');
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [answerText]);
-
   const flipCamera = async () => {
     const next: FacingMode = facingRef.current === 'environment' ? 'user' : 'environment';
     facingRef.current = next;
@@ -145,6 +130,33 @@ export function PhoneCameraView() {
         err instanceof Error
           ? `Camera error: ${err.message}`
           : 'Camera error: unable to flip the camera.',
+      );
+    }
+  };
+
+  const connectWithCode = async () => {
+    setCodeError(null);
+    const code = sanitizePeerCode(codeInput);
+    if (!isValidPeerCode(code)) {
+      setCodeError(
+        'That phone code is not valid. Enter the 6-digit code shown on the desktop.',
+      );
+      return;
+    }
+    try {
+      let stream = streamRef.current;
+      if (!stream) {
+        stream = await openPhoneRearCamera(facingRef.current, false);
+        attachStream(stream);
+      }
+      setBaseStatus('Connecting');
+      await getSession().connectPeerJs(peerIdForCode(code), stream);
+      setConnected(true);
+      setBaseStatus('Connected');
+    } catch (err) {
+      setBaseStatus('Standby');
+      setCodeError(
+        `Could not connect with that code: ${err instanceof Error ? err.message : 'connection failed.'} Check the code and that the desktop is still showing it.`,
       );
     }
   };
@@ -225,9 +237,53 @@ export function PhoneCameraView() {
             onClick={() => setShowManual((prev) => !prev)}
             className="rounded-lg bg-[var(--bg-elevated)] px-4 py-2 text-sm font-semibold"
           >
-            Manual QR SDP
+            Manual SDP
           </button>
         </div>
+
+        <form
+          className="flex flex-col gap-2 rounded-xl bg-[var(--bg-panel)] p-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void connectWithCode();
+          }}
+        >
+          <label htmlFor="phone-peer-code" className="text-sm font-medium">
+            Phone code
+          </label>
+          <p className="text-xs text-[var(--text-muted)]">
+            Type the 6-digit code shown on the desktop, then tap Connect.
+          </p>
+          <input
+            id="phone-peer-code"
+            data-testid="peer-code-input"
+            type="text"
+            inputMode="numeric"
+            autoCapitalize="none"
+            autoCorrect="off"
+            autoComplete="one-time-code"
+            maxLength={6}
+            placeholder="6-digit code"
+            value={codeInput}
+            onChange={(event) => setCodeInput(event.target.value)}
+            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-2 font-mono text-base"
+          />
+          {codeError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[var(--rec-red)] bg-[var(--rec-red-dim)] px-3 py-2 text-sm"
+            >
+              {codeError}
+            </div>
+          )}
+          <button
+            type="submit"
+            data-testid="peer-code-connect-btn"
+            className="self-start rounded-lg bg-[var(--accent-amber)] px-3 py-2 text-sm font-semibold text-black"
+          >
+            Connect
+          </button>
+        </form>
 
         {showManual && (
           <div className="flex flex-col gap-2 rounded-xl bg-[var(--bg-panel)] p-3">
@@ -261,14 +317,7 @@ export function PhoneCameraView() {
             </button>
             {answerText && (
               <div className="flex flex-col gap-2">
-                <p className="text-sm font-medium">Answer payload (show or copy to the studio)</p>
-                {answerQrUrl && (
-                  <img
-                    src={answerQrUrl}
-                    alt="QR code containing the SDP answer payload"
-                    className="h-52 w-52 self-center rounded-lg bg-white p-2"
-                  />
-                )}
+                <p className="text-sm font-medium">Answer payload (copy to the studio)</p>
                 <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--bg-surface)] p-2 text-[11px]">
                   {answerText}
                 </pre>

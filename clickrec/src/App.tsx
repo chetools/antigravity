@@ -21,16 +21,24 @@ import { PipCompositor } from './video/compositor';
 import { loadPipLayout, savePipLayout } from './layout/pipLayout';
 import {
   listMediaDevices,
-  openDisplayTabCapture,
   openMainCamera,
   openSecondCamera,
   stopStream,
 } from './sources/cameraSources';
 import { PhoneHostSession } from './webrtc/signaling';
 import { buildPhoneConnectUrl, decodeSdpPayload, parsePhoneConnectUrl } from './webrtc/qrCodec';
+import {
+  codeFromPeerId,
+  generatePeerCode,
+  isValidPeerCode,
+  peerIdForCode,
+  sanitizePeerCode,
+} from './webrtc/peerCode';
+import { SourceStreamCache, type CachedSourceKind } from './sources/sourceStreams';
 import { RecorderEngine } from './recording/recorderEngine';
 import { formatClipFilename, negotiateRecorderMime } from './recording/mimeNegotiator';
 import { StorageSinkManager } from './storage/storageSink';
+import { loadDirectoryHandle, saveDirectoryHandle } from './storage/directoryStore';
 import { buildClickCutProjectJson, formatClickCutFilename } from './export/clickcutExport';
 import { WakeLockManager } from './utils/wakeLock';
 import { PreviewStage } from './components/PreviewStage';
@@ -39,6 +47,7 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
 import { ClickerPanel } from './components/ClickerPanel';
 import { CalibrationModal } from './components/CalibrationModal';
 import { RecordingPanel, type ClickCutExportInfo } from './components/RecordingPanel';
+import { AudioWaveform } from './components/AudioWaveform';
 import { ClassroomFeedbackHud } from './components/ClassroomFeedbackHud';
 import { PhoneCameraView } from './components/PhoneCameraView';
 
@@ -83,8 +92,13 @@ function DesktopStudio() {
   const mainVideoRef = useRef<HTMLVideoElement | null>(null);
   const subVideoRef = useRef<HTMLVideoElement | null>(null);
   const mainStreamRef = useRef<MediaStream | null>(null);
-  const subStreamRef = useRef<MediaStream | null>(null);
-  const subOwnedRef = useRef<MediaStream | null>(null);
+  // Per-source stream cache: switching the selected secondary source never
+  // tears down the other sources; each kind keeps its live stream here and
+  // re-attaches it to the sub-video element when selected again.
+  const subStreamsRef = useRef<SourceStreamCache | null>(null);
+  if (!subStreamsRef.current) subStreamsRef.current = new SourceStreamCache();
+  const subOwnedRef = useRef(new Map<CachedSourceKind, MediaStream>());
+  const sourceKindRef = useRef<SourceKindUi | 'none'>('none');
 
   // ----- UI state -----
   const [layout, setLayout] = useState<PipLayoutState>(() => loadPipLayout());
@@ -102,7 +116,7 @@ function DesktopStudio() {
   const [secondDeviceId, setSecondDeviceId] = useState('');
   const [micDeviceId, setMicDeviceId] = useState('');
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [sourceKind, setSourceKind] = useState<SourceKindUi>('none');
+  const [sourceKind, setSourceKind] = useState<SourceKindUi | 'none'>('none');
   const [sourceNote, setSourceNote] = useState<string | null>(null);
 
   const [telemetry, setTelemetry] = useState<ClickerTelemetry | null>(null);
@@ -134,6 +148,8 @@ function DesktopStudio() {
   const clickCutUrlRef = useRef<string | null>(null);
   const [storageTier, setStorageTier] = useState<StorageTier>('blob');
   const [directoryName, setDirectoryName] = useState<string | null>(null);
+  const [folderPermissionPending, setFolderPermissionPending] = useState(false);
+  const [folderError, setFolderError] = useState<string | null>(null);
   const [recordError, setRecordError] = useState<string | null>(null);
 
   const [phoneModalOpen, setPhoneModalOpen] = useState(false);
@@ -141,6 +157,9 @@ function DesktopStudio() {
   const [phoneStatus, setPhoneStatus] = useState('Not connected');
   const [peerUrl, setPeerUrl] = useState<string | null>(null);
   const peerStartedRef = useRef(false);
+  const [peerCode, setPeerCode] = useState<string>(() => generatePeerCode());
+  const peerCodeRef = useRef(peerCode);
+  const [peerCodeError, setPeerCodeError] = useState<string | null>(null);
   const [offerText, setOfferText] = useState('');
   const [generatingOffer, setGeneratingOffer] = useState(false);
   const [answerInput, setAnswerInput] = useState('');
@@ -152,16 +171,22 @@ function DesktopStudio() {
     return audioRef.current;
   }, []);
 
+  const showSubStream = useCallback((stream: MediaStream | null) => {
+    if (subVideoRef.current) {
+      subVideoRef.current.srcObject = stream;
+      if (stream) subVideoRef.current.play().catch(() => {});
+    }
+  }, []);
+
   const getHost = useCallback((): PhoneHostSession => {
     if (!hostRef.current) {
       const host = new PhoneHostSession();
       host.onRemoteStream((stream) => {
-        subStreamRef.current = stream;
-        if (subVideoRef.current) {
-          subVideoRef.current.srcObject = stream;
-          if (stream) {
-            subVideoRef.current.play().catch(() => {});
-          }
+        // Cache the phone stream under its own kind; show it only when Phone
+        // is the selected source, and never disturb the other sources.
+        subStreamsRef.current?.set('phone', stream);
+        if (sourceKindRef.current === 'phone') {
+          showSubStream(stream);
         }
         if (stream) {
           audioRef.current?.setPhoneAudioStream(stream);
@@ -174,20 +199,32 @@ function DesktopStudio() {
       hostRef.current = host;
     }
     return hostRef.current;
-  }, []);
+  }, [showSubStream]);
 
-  const attachSubStream = useCallback((stream: MediaStream | null, owned: boolean) => {
-    if (subOwnedRef.current && subOwnedRef.current !== stream) {
-      stopStream(subOwnedRef.current);
-      subOwnedRef.current = null;
-    }
-    if (owned) subOwnedRef.current = stream;
-    subStreamRef.current = stream;
-    if (subVideoRef.current) {
-      subVideoRef.current.srcObject = stream;
-      if (stream) subVideoRef.current.play().catch(() => {});
-    }
-  }, []);
+  /**
+   * Caches a stream under its source kind and shows it when that kind is the
+   * selected source. Replacing a kind's own locally-owned stream (local
+   * camera / tab capture) stops the replaced stream; the phone stream is
+   * owned by the host session and is never stopped here.
+   */
+  const attachSubStream = useCallback(
+    (stream: MediaStream | null, kind: CachedSourceKind, owned: boolean) => {
+      const cache = subStreamsRef.current;
+      if (owned) {
+        const previous = subOwnedRef.current.get(kind);
+        if (previous && previous !== stream) {
+          stopStream(previous);
+        }
+        if (stream) subOwnedRef.current.set(kind, stream);
+        else subOwnedRef.current.delete(kind);
+      }
+      cache?.set(kind, stream);
+      if (sourceKindRef.current === kind) {
+        showSubStream(stream);
+      }
+    },
+    [showSubStream],
+  );
 
   const refreshDevices = useCallback(async (preferredMainId?: string) => {
     const lists = await listMediaDevices();
@@ -281,9 +318,11 @@ function DesktopStudio() {
       navigator.mediaDevices?.removeEventListener?.('devicechange', onDeviceChange);
       compositor.dispose();
       stopStream(mainStreamRef.current);
-      stopStream(subOwnedRef.current);
+      for (const owned of subOwnedRef.current.values()) {
+        stopStream(owned);
+      }
+      subOwnedRef.current.clear();
       mainStreamRef.current = null;
-      subOwnedRef.current = null;
       hostRef.current?.dispose();
       void audioRef.current?.dispose();
       void wakeLockRef.current?.release();
@@ -358,12 +397,12 @@ function DesktopStudio() {
   const openLocalSecondCamera = useCallback(
     async (deviceId: string) => {
       if (!deviceId || deviceId === mainDeviceIdRef.current) {
-        attachSubStream(null, false);
+        attachSubStream(null, 'local', true);
         return;
       }
       try {
         const stream = await openSecondCamera(deviceId);
-        attachSubStream(stream, true);
+        attachSubStream(stream, 'local', true);
         setSourceNote(null);
       } catch (err) {
         setSourceNote(`Second camera error: ${errorMessage(err, 'unable to open.')}`);
@@ -375,20 +414,42 @@ function DesktopStudio() {
   const handleSecondDeviceChange = useCallback(
     (deviceId: string) => {
       setSecondDeviceId(deviceId);
-      if (sourceKind === 'local') {
+      if (sourceKindRef.current === 'local') {
         void openLocalSecondCamera(deviceId);
       }
     },
-    [sourceKind, openLocalSecondCamera],
+    [openLocalSecondCamera],
   );
 
-  const handleSourceKindChange = useCallback(
-    (kind: SourceKindUi) => {
-      setSourceKind(kind);
+  /**
+   * Secondary-source toggles: at most one source is shown at a time.
+   * Toggling a source OFF only hides it — its connection/stream stays alive
+   * in the per-source cache (the phone host session is not disposed, the
+   * local camera stream is not stopped) — and toggling it back ON
+   * re-attaches its cached stream to the preview immediately.
+   */
+  const handleToggleSource = useCallback(
+    (kind: SourceKindUi, on: boolean) => {
       setSourceNote(null);
-      if (kind === 'none') {
-        attachSubStream(null, false);
-      } else if (kind === 'local') {
+      if (!on) {
+        if (sourceKindRef.current === kind) {
+          sourceKindRef.current = 'none';
+          setSourceKind('none');
+          showSubStream(null);
+        }
+        return;
+      }
+      sourceKindRef.current = kind;
+      setSourceKind(kind);
+      const cached = subStreamsRef.current?.get(kind) ?? null;
+      if (cached) {
+        showSubStream(cached);
+      } else {
+        showSubStream(null);
+      }
+      if (kind === 'phone') {
+        setPhoneModalOpen(true);
+      } else if (kind === 'local' && !cached) {
         const target =
           secondDeviceId && secondDeviceId !== mainDeviceIdRef.current
             ? secondDeviceId
@@ -399,42 +460,73 @@ function DesktopStudio() {
         }
       }
     },
-    [attachSubStream, cameras, openLocalSecondCamera, secondDeviceId],
+    [cameras, openLocalSecondCamera, secondDeviceId, showSubStream],
   );
-
-  const handleCaptureTab = useCallback(async () => {
-    try {
-      const stream = await openDisplayTabCapture(() => {
-        attachSubStream(null, false);
-        setSourceNote('Tab sharing ended; the VDO.Ninja source was detached.');
-      });
-      attachSubStream(stream, true);
-      setSourceNote(null);
-    } catch {
-      setSourceNote('Tab capture was cancelled.');
-    }
-  }, [attachSubStream]);
 
   // ----- Phone host handlers -----
   const handleStartPeerJs = useCallback(
-    (customServer?: CustomPeerServerConfig) => {
-      if (peerStartedRef.current && !customServer) return;
+    (customServer?: CustomPeerServerConfig, codeOverride?: string) => {
+      if (peerStartedRef.current && !customServer && !codeOverride) return;
       peerStartedRef.current = true;
+      const code = codeOverride ?? peerCodeRef.current;
       const host = getHost();
       setPhoneStatus('Connecting');
+      setPeerCodeError(null);
+      // The copyable address is always the short phone-page URL; the code
+      // itself is never part of any URL.
+      setPeerUrl(buildPhoneConnectUrl(window.location.href));
       host
-        .startPeerJs(customServer)
+        .startPeerJs(customServer, peerIdForCode(code))
         .then((peerId) => {
-          setPeerUrl(buildPhoneConnectUrl(window.location.href, peerId, customServer));
+          const actualCode = codeFromPeerId(peerId);
+          if (actualCode) {
+            peerCodeRef.current = actualCode;
+            setPeerCode(actualCode);
+          }
           setPhoneStatus('Waiting for phone');
         })
-        .catch(() => {
+        .catch((err: unknown) => {
           peerStartedRef.current = false;
-          setPhoneStatus('PeerJS unavailable — use Manual QR SDP');
+          const message = errorMessage(err, '');
+          if (/unavailable-id/i.test(message)) {
+            setPeerCodeError(
+              `The phone code "${code}" is already in use by another ClickRec session. Choose a different code and use it instead.`,
+            );
+            setPhoneStatus('Phone code already in use');
+          } else {
+            setPhoneStatus('PeerJS unavailable — use Manual SDP');
+          }
         });
     },
     [getHost],
   );
+
+  const handleUseCustomCode = useCallback(
+    (rawCode: string) => {
+      const code = sanitizePeerCode(rawCode);
+      if (!isValidPeerCode(code)) {
+        setPeerCodeError(
+          'That phone code is not valid. A phone code is exactly 6 digits.',
+        );
+        return;
+      }
+      peerCodeRef.current = code;
+      setPeerCode(code);
+      setPeerCodeError(null);
+      peerStartedRef.current = false;
+      handleStartPeerJs(undefined, code);
+    },
+    [handleStartPeerJs],
+  );
+
+  const handleRegenerateCode = useCallback(() => {
+    const code = generatePeerCode();
+    peerCodeRef.current = code;
+    setPeerCode(code);
+    setPeerCodeError(null);
+    peerStartedRef.current = false;
+    handleStartPeerJs(undefined, code);
+  }, [handleStartPeerJs]);
 
   const handleGenerateOffer = useCallback(async () => {
     setGeneratingOffer(true);
@@ -719,16 +811,73 @@ function DesktopStudio() {
   }, [recording, armed, mode, markerCount, clips]);
 
   // ----- Storage -----
+  // Restore the recordings folder chosen in a previous session (persisted in
+  // IndexedDB). Permission is re-checked: 'granted' reactivates the folder at
+  // once; 'prompt' shows the folder name and waits for a Reconnect click.
+  useEffect(() => {
+    let cancelled = false;
+    const restore = async () => {
+      const sink = sinkRef.current;
+      if (!sink) return;
+      try {
+        const handle = await loadDirectoryHandle();
+        if (!handle || cancelled) return;
+        const state = await sink.adoptStoredDirectory(handle);
+        if (cancelled) return;
+        if (state === 'granted') {
+          setStorageTier(sink.getActiveTier());
+          setDirectoryName(sink.getDirectoryName());
+          setFolderPermissionPending(false);
+        } else {
+          setDirectoryName(handle.name);
+          setFolderPermissionPending(true);
+        }
+      } catch {
+        // IndexedDB unavailable or handle stale: stay on fallback tiers.
+      }
+    };
+    void restore();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handlePickFolder = useCallback(async () => {
     const sink = sinkRef.current;
     if (!sink) return;
+    // A restored folder awaiting permission is re-granted from this click
+    // (requestPermission requires a user gesture) instead of re-picking.
+    if (sink.getPendingDirectoryName()) {
+      const granted = await sink.requestPendingDirectoryPermission();
+      if (granted) {
+        setStorageTier(sink.getActiveTier());
+        setDirectoryName(sink.getDirectoryName());
+        setFolderPermissionPending(false);
+        return;
+      }
+      // Permission denied: fall through to picking a (different) folder.
+    }
     try {
       await sink.pickDirectory();
-    } catch {
-      // AbortError (user cancelled) is handled inside the sink; stay on fallback tiers.
+      setFolderError(null);
+    } catch (err) {
+      // AbortError (user cancelled) is handled inside the sink and never
+      // reaches here. Anything else — notably Chrome's SecurityError for
+      // blocklisted folders such as Downloads itself — gets a specific hint.
+      const name = (err as { name?: unknown } | null)?.name;
+      if (name !== 'AbortError') {
+        setFolderError(
+          'Chrome blocks some folders (such as Downloads itself). Choose or create a subfolder instead, e.g. Downloads/ClickRec.',
+        );
+      }
     }
     setStorageTier(sink.getActiveTier());
     setDirectoryName(sink.getDirectoryName());
+    setFolderPermissionPending(false);
+    const handle = sink.getDirectoryHandle();
+    if (handle) {
+      void saveDirectoryHandle(handle).catch(() => {});
+    }
   }, []);
 
   // ----- Calibration -----
@@ -780,14 +929,6 @@ function DesktopStudio() {
       data-testid="studio-root"
       className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-5 p-4 sm:p-6"
     >
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight">ClickRec</h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Dual-camera classroom Picture-in-Picture recorder with live audio-clicker
-          start/stop.
-        </p>
-      </header>
-
       <PreviewStage
         canvasRef={canvasRefCallback}
         layout={layout}
@@ -805,10 +946,10 @@ function DesktopStudio() {
             onMainDeviceChange={(id) => void handleMainDeviceChange(id)}
             secondDeviceId={secondDeviceId}
             onSecondDeviceChange={handleSecondDeviceChange}
-            sourceKind={sourceKind}
-            onSourceKindChange={handleSourceKindChange}
-            onCaptureTab={() => void handleCaptureTab()}
-            onConnectPhone={() => setPhoneModalOpen(true)}
+            activeSource={sourceKind === 'none' ? null : sourceKind}
+            onToggleSource={handleToggleSource}
+            onOpenPhonePanel={() => setPhoneModalOpen(true)}
+            peerCode={peerCode}
             phoneStatus={phoneStatus}
             cameraError={cameraError}
             sourceNote={sourceNote}
@@ -835,7 +976,8 @@ function DesktopStudio() {
           />
         </div>
 
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+        <div className="flex flex-col gap-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <AudioWaveform getAnalyser={() => audioRef.current?.getRecordingAnalyser() ?? null} />
           <RecordingPanel
             mode={mode}
             onModeChange={setMode}
@@ -850,6 +992,8 @@ function DesktopStudio() {
             clickCutExport={clickCutExport}
             storageTier={storageTier}
             directoryName={directoryName}
+            folderPermissionPending={folderPermissionPending}
+            folderError={folderError}
             onPickFolder={() => void handlePickFolder()}
             recordError={recordError}
           />
@@ -869,6 +1013,10 @@ function DesktopStudio() {
         onClose={() => setPhoneModalOpen(false)}
         peerUrl={peerUrl}
         peerStatus={phoneStatus}
+        peerCode={peerCode}
+        peerCodeError={peerCodeError}
+        onUseCustomCode={handleUseCustomCode}
+        onRegenerateCode={handleRegenerateCode}
         onStartPeerJs={handleStartPeerJs}
         offerText={offerText}
         onGenerateOffer={() => void handleGenerateOffer()}

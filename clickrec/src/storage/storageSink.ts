@@ -158,8 +158,20 @@ function createSerializedStreamHandle(
  *    with runtime `createWritable` feature detection (Safari safety).
  * 3. `blob`: In-memory Blob accumulation returning an Object URL on close.
  */
+type DirectoryPermissionState = 'granted' | 'prompt' | 'denied';
+
+interface HandleWithPermission extends FileSystemDirectoryHandle {
+  queryPermission?: (
+    descriptor?: { mode?: 'read' | 'readwrite' },
+  ) => Promise<DirectoryPermissionState>;
+  requestPermission?: (
+    descriptor?: { mode?: 'read' | 'readwrite' },
+  ) => Promise<DirectoryPermissionState>;
+}
+
 export class StorageSinkManager {
   private directoryHandle: FileSystemDirectoryHandle | null = null;
+  private pendingDirectoryHandle: FileSystemDirectoryHandle | null = null;
   private opfsWritableAvailable = true;
   private readonly env: StorageSinkEnv;
 
@@ -272,6 +284,72 @@ export class StorageSinkManager {
 
   clearDirectory(): void {
     this.directoryHandle = null;
+    this.pendingDirectoryHandle = null;
+  }
+
+  /** The active directory handle (tier 1), or null when on a fallback tier. */
+  getDirectoryHandle(): FileSystemDirectoryHandle | null {
+    return this.directoryHandle;
+  }
+
+  /** Name of a restored folder whose permission still needs a user gesture. */
+  getPendingDirectoryName(): string | null {
+    return this.pendingDirectoryHandle?.name ?? null;
+  }
+
+  /**
+   * Adopts a directory handle restored from IndexedDB after a page reload.
+   * Permission is not persisted with the handle: when `queryPermission`
+   * reports 'granted' the handle becomes active immediately; when it reports
+   * 'prompt' the handle is held as pending until `requestPermission` is
+   * granted (which requires a user gesture, so it only runs when
+   * `requestPermission` is true). Returns the resulting permission state.
+   */
+  async adoptStoredDirectory(
+    handle: FileSystemDirectoryHandle,
+    requestPermission = false,
+  ): Promise<DirectoryPermissionState> {
+    const withPerm = handle as HandleWithPermission;
+    if (typeof withPerm.queryPermission !== 'function') {
+      // No permission API (non-Chromium): adopt optimistically.
+      this.directoryHandle = handle;
+      this.pendingDirectoryHandle = null;
+      return 'granted';
+    }
+
+    let state: DirectoryPermissionState;
+    try {
+      state = await withPerm.queryPermission({ mode: 'readwrite' });
+    } catch {
+      state = 'prompt';
+    }
+
+    if (state === 'prompt' && requestPermission && typeof withPerm.requestPermission === 'function') {
+      try {
+        state = await withPerm.requestPermission({ mode: 'readwrite' });
+      } catch {
+        state = 'denied';
+      }
+    }
+
+    if (state === 'granted') {
+      this.directoryHandle = handle;
+      this.pendingDirectoryHandle = null;
+    } else {
+      this.pendingDirectoryHandle = handle;
+    }
+    return state;
+  }
+
+  /**
+   * Re-requests permission for the pending restored folder (call from a user
+   * gesture). Returns true when the folder became the active tier-1 folder.
+   */
+  async requestPendingDirectoryPermission(): Promise<boolean> {
+    const pending = this.pendingDirectoryHandle;
+    if (!pending) return false;
+    const state = await this.adoptStoredDirectory(pending, true);
+    return state === 'granted';
   }
 
   async pickDirectory(): Promise<string | null> {
@@ -283,6 +361,7 @@ export class StorageSinkManager {
     try {
       const handle = await picker({ mode: 'readwrite' });
       this.directoryHandle = handle;
+      this.pendingDirectoryHandle = null;
       return handle.name;
     } catch (err) {
       if (isAbortError(err)) {
