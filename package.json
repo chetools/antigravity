@@ -6,6 +6,7 @@
     "deploy:dry-run": "bash scripts/deploy-gh-pages.sh --no-push",
     "deploy:hub": "bash scripts/deploy-gh-pages.sh --only hub",
     "deploy:clickcut": "bash scripts/deploy-gh-pages.sh --only hub --only clickcut",
+    "deploy:clickrec": "bash scripts/deploy-gh-pages.sh --only hub --only clickrec",
     "deploy:liquid-level-estimator": "bash scripts/deploy-gh-pages.sh --only hub --only liquid-level-estimator"
   }
 }
