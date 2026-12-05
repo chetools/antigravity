@@ -1,0 +1,2 @@
+const s=self;let n=null;function a(){n!==null&&(s.clearInterval(n),n=null)}function i(e){a();const t=typeof e=="number"&&Number.isFinite(e)?Math.min(120,Math.max(1,e)):30,r=Math.max(1,Math.round(1e3/t));n=s.setInterval(()=>{const o={type:"tick",timestamp:performance.now()};s.postMessage(o)},r)}s.addEventListener("message",e=>{const t=e.data;!t||typeof t!="object"||(t.type==="start"?i(t.fps):t.type==="stop"&&a())});
+//# sourceMappingURL=compositorTimer.worker-aJRn9AMQ.js.map
