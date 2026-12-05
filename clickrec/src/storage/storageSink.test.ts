@@ -738,4 +738,94 @@ describe('StorageSinkManager directory restore (IndexedDB-persisted handle)', ()
     expect(sink.getDirectoryHandle()).toBeNull();
     expect(sink.getPendingDirectoryName()).toBe('Lectures');
   });
+
+  describe('duration repair on close (fs-access)', () => {
+    function mp4HeaderWithZeroDuration(): Uint8Array {
+      // ftyp + moov{mvhd v1, timescale 1000, duration 0} + mdat stub.
+      const content = new Uint8Array(112);
+      const cview = new DataView(content.buffer);
+      content[0] = 1;
+      cview.setUint32(20, 1000, false);
+      cview.setBigUint64(24, 0n, false);
+      const mvhd = new Uint8Array(8 + content.length);
+      new DataView(mvhd.buffer).setUint32(0, mvhd.length, false);
+      mvhd.set([0x6d, 0x76, 0x68, 0x64], 4); // 'mvhd'
+      mvhd.set(content, 8);
+      const moov = new Uint8Array(8 + mvhd.length);
+      new DataView(moov.buffer).setUint32(0, moov.length, false);
+      moov.set([0x6d, 0x6f, 0x6f, 0x76], 4); // 'moov'
+      moov.set(mvhd, 8);
+      const ftyp = new Uint8Array(24);
+      new DataView(ftyp.buffer).setUint32(0, ftyp.length, false);
+      ftyp.set([0x66, 0x74, 0x79, 0x70], 4); // 'ftyp'
+      const out = new Uint8Array(ftyp.length + moov.length + 16);
+      out.set(ftyp, 0);
+      out.set(moov, ftyp.length);
+      return out;
+    }
+
+    it('seek-writes the true duration into the finished MP4 header', async () => {
+      const header = mp4HeaderWithZeroDuration();
+      let store = new Uint8Array(0);
+
+      const makeWritable = (keepExistingData: boolean) => {
+        if (!keepExistingData) store = new Uint8Array(0);
+        let position = keepExistingData ? store.length : 0;
+        if (!keepExistingData) position = 0;
+        return {
+          write: vi.fn(async (data: Blob | Uint8Array) => {
+            const bytes =
+              data instanceof Blob
+                ? new Uint8Array(await data.arrayBuffer())
+                : data;
+            const needed = position + bytes.length;
+            if (needed > store.length) {
+              const grown = new Uint8Array(needed);
+              grown.set(store, 0);
+              store = grown;
+            }
+            store.set(bytes, position);
+            position = needed;
+          }),
+          seek: vi.fn(async (offset: number) => {
+            position = offset;
+          }),
+          close: vi.fn(async () => {}),
+          abort: vi.fn(async () => {}),
+        } as unknown as FileSystemWritableFileStream;
+      };
+
+      const fileHandle = {
+        kind: 'file',
+        name: 'clip-001.mp4',
+        createWritable: vi.fn(
+          async (options?: { keepExistingData?: boolean }) =>
+            makeWritable(options?.keepExistingData === true),
+        ),
+        getFile: vi.fn(
+          async () => new File([store.slice().buffer as ArrayBuffer], 'clip-001.mp4'),
+        ),
+      } as unknown as FileSystemFileHandle;
+
+      const dirHandle = createMockDirectoryHandle('Lectures', () => fileHandle);
+      vi.stubGlobal('window', {
+        showDirectoryPicker: vi.fn(async () => dirHandle),
+      });
+      vi.stubGlobal('navigator', {});
+
+      const sink = new StorageSinkManager();
+      await sink.pickDirectory();
+      const handle = await sink.openRecordingFile('clip-001.mp4', 'video/mp4');
+      await handle.write(new Blob([header.slice().buffer as ArrayBuffer]));
+      handle.setDurationHint?.('video/mp4;codecs=avc1', 3612);
+      const closed = await handle.close();
+
+      expect(closed.sizeBytes).toBe(header.length);
+      // mvhd content starts after ftyp(24) + moov header(8) + mvhd header(8);
+      // v1 duration (u64) is at content offset 24.
+      const durationOffset = 24 + 8 + 8 + 24;
+      const view = new DataView(store.buffer, store.byteOffset, store.byteLength);
+      expect(Number(view.getBigUint64(durationOffset, false))).toBe(3612);
+    });
+  });
 });

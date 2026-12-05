@@ -259,6 +259,13 @@ export interface WritableRecordingHandle {
   write(chunk: Blob): Promise<void>;
   close(): Promise<{ sizeBytes: number; downloadUrl?: string; opfsPath?: string }>;
   abort(): Promise<void>;
+  /**
+   * Optional: tells the handle the recording's true active duration before
+   * close(), so close() can repair the container's duration metadata
+   * (Chrome's MediaRecorder writes broken mvhd/mdhd durations for MP4 and
+   * no Duration element for WebM) in the finished file.
+   */
+  setDurationHint?(mimeType: string, durationMs: number): void;
 }
 
 export interface SmallTextFileResult {

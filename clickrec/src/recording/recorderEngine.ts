@@ -75,6 +75,9 @@ export class RecorderEngine {
   private recorderError: Error | null = null;
   private startedAt = 0;
   private activeMimeType = '';
+  private paused = false;
+  private pauseStartedAt = 0;
+  private totalPausedMs = 0;
   private recording = false;
   private starting = false;
   private stopping = false;
@@ -104,6 +107,9 @@ export class RecorderEngine {
     this.recorderError = null;
     this.startedAt = 0;
     this.activeMimeType = '';
+    this.paused = false;
+    this.pauseStartedAt = 0;
+    this.totalPausedMs = 0;
     this.recording = false;
     this.starting = false;
     this.stopping = false;
@@ -113,6 +119,89 @@ export class RecorderEngine {
 
   isRecording(): boolean {
     return this.recording;
+  }
+
+  isPaused(): boolean {
+    return this.paused;
+  }
+
+  /**
+   * Whether the active recorder (or the MediaRecorder prototype, before a
+   * recording starts) supports pause()/resume(). Unsupported browsers get a
+   * disabled Pause button in the UI rather than an error mid-recording.
+   */
+  isPauseSupported(): boolean {
+    if (this.recorder) {
+      return (
+        typeof this.recorder.pause === 'function' &&
+        typeof this.recorder.resume === 'function'
+      );
+    }
+    return (
+      typeof MediaRecorder !== 'undefined' &&
+      typeof MediaRecorder.prototype.pause === 'function' &&
+      typeof MediaRecorder.prototype.resume === 'function'
+    );
+  }
+
+  /**
+   * Pauses the underlying MediaRecorder. The file simply contains no media
+   * for the paused interval, so all duration accounting in this engine (and
+   * every display fed by {@link getActiveElapsedMs}) excludes paused time.
+   * Returns false without throwing when pause is unavailable or the
+   * recorder is not in the recording state.
+   */
+  pauseRecording(): boolean {
+    if (!this.recording || this.paused || !this.recorder) {
+      return false;
+    }
+    if (typeof this.recorder.pause !== 'function') {
+      return false;
+    }
+    if (this.recorder.state !== 'recording') {
+      return false;
+    }
+    try {
+      this.recorder.pause();
+    } catch {
+      return false;
+    }
+    this.paused = true;
+    this.pauseStartedAt = Date.now();
+    return true;
+  }
+
+  /** Resumes a paused recording, folding the paused interval into the total. */
+  resumeRecording(): boolean {
+    if (!this.recording || !this.paused || !this.recorder) {
+      return false;
+    }
+    if (typeof this.recorder.resume !== 'function') {
+      return false;
+    }
+    try {
+      this.recorder.resume();
+    } catch {
+      return false;
+    }
+    this.totalPausedMs += Math.max(0, Date.now() - this.pauseStartedAt);
+    this.paused = false;
+    this.pauseStartedAt = 0;
+    return true;
+  }
+
+  /**
+   * The single active-time clock for a recording: wall time since start
+   * minus all paused intervals (frozen while paused). The REC timer, HUD,
+   * marker timestamps, phone status, and the stop result's durationMs all
+   * read from here so they can never disagree.
+   */
+  getActiveElapsedMs(now: number = Date.now()): number {
+    if (!this.recording || this.startedAt <= 0) {
+      return 0;
+    }
+    const end = this.paused ? this.pauseStartedAt : now;
+    return Math.max(0, end - this.startedAt - this.totalPausedMs);
   }
 
   async startRecording(
@@ -204,6 +293,9 @@ export class RecorderEngine {
 
       recorder.start(timesliceMs);
       this.startedAt = Date.now();
+      this.paused = false;
+      this.pauseStartedAt = 0;
+      this.totalPausedMs = 0;
       if (recorder.mimeType) {
         this.activeMimeType = recorder.mimeType;
       }
@@ -226,7 +318,6 @@ export class RecorderEngine {
     this.stopping = true;
     const recorder = this.recorder;
     const handle = this.handle;
-    const startedAt = this.startedAt;
 
     if (recorder.state !== 'inactive') {
       if (this.recorderError || this.stopFired) {
@@ -253,6 +344,9 @@ export class RecorderEngine {
 
     const fatalError = this.writeError ?? this.recorderError;
     const effectiveMimeType = recorder.mimeType || this.activeMimeType;
+    // Active duration excludes paused intervals, matching the media that
+    // actually reached the file (MediaRecorder writes nothing while paused).
+    const durationMs = this.getActiveElapsedMs();
     this.resetState();
 
     if (fatalError) {
@@ -260,8 +354,10 @@ export class RecorderEngine {
       throw fatalError;
     }
 
+    // Let the sink repair the container's duration metadata with this true
+    // active duration when it finalises the file.
+    handle.setDurationHint?.(effectiveMimeType, durationMs);
     const closed = await handle.close();
-    const durationMs = Math.max(0, Date.now() - startedAt);
 
     return {
       sizeBytes: closed.sizeBytes,

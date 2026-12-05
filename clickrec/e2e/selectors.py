@@ -306,6 +306,17 @@ STOP_RECORDING_BUTTON: list[tuple[str, CandidateFactory]] = [
     ("testid=stop-recording-btn", lambda p: p.get_by_test_id("stop-recording-btn")),
 ]
 
+PAUSE_RECORDING_BUTTON: list[tuple[str, CandidateFactory]] = [
+    ("testid=pause-recording-btn", lambda p: p.get_by_test_id("pause-recording-btn")),
+    ("role=button(/^pause$|^resume$/i)", lambda p: p.get_by_role("button", name=re.compile(r"^pause$|^resume$", re.I))),
+]
+
+PAUSED_INDICATOR: list[tuple[str, CandidateFactory]] = [
+    ("testid=paused-indicator", lambda p: p.get_by_test_id("paused-indicator")),
+    ("testid=paused-label", lambda p: p.get_by_test_id("paused-label")),
+    ("text(/^paused$/i)", lambda p: p.get_by_text(re.compile(r"^paused$", re.I))),
+]
+
 ADD_MARKER_BUTTON: list[tuple[str, CandidateFactory]] = [
     ("role=button(/add.*marker|mark.*moment|drop.*marker|marker/i)", lambda p: p.get_by_role("button", name=re.compile(r"add.*marker|mark.*moment|drop.*marker|\bmarker\b|\bmark\b", re.I))),
     ("testid=add-marker-btn", lambda p: p.get_by_test_id("add-marker-btn")),

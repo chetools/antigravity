@@ -7,9 +7,10 @@ export interface AudioWaveformProps {
 
 /**
  * Live oscilloscope of the audio that is actually being recorded (the
- * AudioEngine recording mix). Polls the analyser provider every animation
- * frame so it starts drawing as soon as the audio engine comes up, and
- * draws a flat line while the engine is idle.
+ * AudioEngine recording mix). Always rendered in the studio, whatever the
+ * recording state: it animates with the live signal whenever the audio
+ * engine is running (idle, armed, recording, or paused) and draws a flat
+ * idle line in a muted tone until the engine starts.
  */
 export function AudioWaveform({ getAnalyser }: AudioWaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -29,11 +30,11 @@ export function AudioWaveform({ getAnalyser }: AudioWaveformProps) {
       const { width, height } = canvas;
       ctx.clearRect(0, 0, width, height);
       ctx.lineWidth = 2;
-      ctx.strokeStyle = '#f59e0b';
       ctx.beginPath();
 
       const analyser = getAnalyserRef.current();
       if (analyser) {
+        ctx.strokeStyle = '#f59e0b';
         const bins = Math.min(data.length, analyser.fftSize);
         analyser.getByteTimeDomainData(data.subarray(0, bins));
         const step = Math.max(1, Math.floor(bins / width));
@@ -44,8 +45,16 @@ export function AudioWaveform({ getAnalyser }: AudioWaveformProps) {
           else ctx.lineTo(x, y);
         }
       } else {
+        // Engine not started yet: a clearly visible flat idle line (plus
+        // faint end ticks) so the always-present waveform never looks
+        // like a blank box.
+        ctx.strokeStyle = '#94a3b8';
         ctx.moveTo(0, height / 2);
         ctx.lineTo(width, height / 2);
+        ctx.moveTo(0, height / 2 - 6);
+        ctx.lineTo(0, height / 2 + 6);
+        ctx.moveTo(width - 1, height / 2 - 6);
+        ctx.lineTo(width - 1, height / 2 + 6);
       }
       ctx.stroke();
     };

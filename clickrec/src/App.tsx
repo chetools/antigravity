@@ -130,6 +130,8 @@ function DesktopStudio() {
   modeRef.current = mode;
   const [recording, setRecording] = useState(false);
   const recordingRef = useRef(false);
+  const [recPaused, setRecPaused] = useState(false);
+  const recPausedRef = useRef(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const recStartedAtRef = useRef(0);
   const [clips, setClips] = useState<SavedClipRecord[]>([]);
@@ -516,9 +518,24 @@ function DesktopStudio() {
     [getAudio],
   );
 
+  // The one active-time clock for the whole studio: the RecorderEngine
+  // excludes paused intervals, so the REC timer, HUD, markers and phone
+  // status can never drift apart.
+  const activeElapsedNow = useCallback((): number => {
+    const fromEngine = recorderRef.current?.getActiveElapsedMs();
+    if (typeof fromEngine === 'number' && fromEngine > 0) return fromEngine;
+    if (recordingRef.current && recStartedAtRef.current > 0) {
+      return Math.max(0, Date.now() - recStartedAtRef.current);
+    }
+    return fromEngine ?? 0;
+  }, []);
+
   const addMarker = useCallback((source: 'auto' | 'manual', peak?: number, crest?: number) => {
     if (!recordingRef.current || modeRef.current !== 'continuous') return;
-    const timeSec = Math.max(0, (Date.now() - recStartedAtRef.current) / 1000);
+    // Markers taken while paused would land at wrong timestamps (the file
+    // contains no media for the paused interval), so they are ignored.
+    if (recPausedRef.current) return;
+    const timeSec = Math.max(0, activeElapsedNow() / 1000);
     markersRef.current = [
       ...markersRef.current,
       {
@@ -530,7 +547,7 @@ function DesktopStudio() {
       },
     ];
     setMarkerCount(markersRef.current.length);
-  }, []);
+  }, [activeElapsedNow]);
 
   // ----- Recording -----
   const buildRecordingStream = useCallback((): MediaStream => {
@@ -563,6 +580,8 @@ function DesktopStudio() {
       });
       recStartedAtRef.current = Date.now();
       recordingRef.current = true;
+      recPausedRef.current = false;
+      setRecPaused(false);
       setRecording(true);
       setElapsedMs(0);
       await wakeLockRef.current?.acquire();
@@ -585,9 +604,11 @@ function DesktopStudio() {
     try {
       const result = await recorder.stopRecording();
       recordingRef.current = false;
+      recPausedRef.current = false;
+      setRecPaused(false);
       setRecording(false);
       const durationMs =
-        result.durationMs > 0 ? result.durationMs : Date.now() - recStartedAtRef.current;
+        result.durationMs > 0 ? result.durationMs : activeElapsedNow();
       const filename = formatClipFilename(
         clipNumber,
         result.mimeType.includes('mp4') ? 'mp4' : 'webm',
@@ -635,15 +656,63 @@ function DesktopStudio() {
       }
     } catch (err) {
       recordingRef.current = false;
+      recPausedRef.current = false;
+      setRecPaused(false);
       setRecording(false);
       setRecordError(`Recording failed to stop cleanly: ${errorMessage(err, 'unknown error')}`);
     }
-  }, [cutoffHz, sensitivity]);
+  }, [activeElapsedNow, cutoffHz, sensitivity]);
 
   const startRecordingRef = useRef(startRecording);
   startRecordingRef.current = startRecording;
   const stopRecordingRef = useRef(stopRecording);
   stopRecordingRef.current = stopRecording;
+
+  // ----- Pause / resume -----
+  const handlePauseToggle = useCallback(() => {
+    const recorder = recorderRef.current;
+    if (!recorder || !recordingRef.current) return;
+    if (recPausedRef.current) {
+      if (recorder.resumeRecording()) {
+        recPausedRef.current = false;
+        setRecPaused(false);
+      }
+    } else if (recorder.pauseRecording()) {
+      recPausedRef.current = true;
+      setRecPaused(true);
+      setElapsedMs(recorder.getActiveElapsedMs());
+    }
+  }, []);
+  const handlePauseToggleRef = useRef(handlePauseToggle);
+  handlePauseToggleRef.current = handlePauseToggle;
+
+  // Space bar toggles pause/resume while recording. Guards: never hijack
+  // Space from form fields (typing a space) or from a focused button
+  // (Space would click it, causing a double action); never start/stop.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      if (event.code !== 'Space' && event.key !== ' ') return;
+      const target = event.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+        if (tag === 'BUTTON' || target.closest?.('button')) return;
+      }
+      if (!recordingRef.current) return;
+      event.preventDefault();
+      handlePauseToggleRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const handleArmedChange = useCallback(
     async (next: boolean) => {
@@ -676,6 +745,12 @@ function DesktopStudio() {
         }
         return;
       }
+      // While paused the recorder is mid-clip: a clicker trigger must not
+      // stop/start a clip or drop a marker, so it is ignored entirely.
+      if (recPausedRef.current) {
+        setFsmNote('Click ignored while recording is paused.');
+        return;
+      }
       setFsmNote('Clicker trigger fired.');
       if (modeRef.current === 'continuous') {
         if (recordingRef.current) {
@@ -698,10 +773,10 @@ function DesktopStudio() {
   useEffect(() => {
     if (!recording) return;
     const interval = window.setInterval(() => {
-      setElapsedMs(Date.now() - recStartedAtRef.current);
+      setElapsedMs(activeElapsedNow());
     }, 200);
     return () => window.clearInterval(interval);
-  }, [recording]);
+  }, [recording, activeElapsedNow]);
 
   // ----- Phone status sync (on change + 1 Hz heartbeat while recording) -----
   useEffect(() => {
@@ -713,7 +788,7 @@ function DesktopStudio() {
         recording: recordingRef.current,
         armed: armedRef.current,
         mode: modeRef.current,
-        elapsedMs: recordingRef.current ? Date.now() - recStartedAtRef.current : 0,
+        elapsedMs: recordingRef.current ? activeElapsedNow() : 0,
         clipNumber: Math.max(1, clipCounterRef.current),
         markerCount: markersRef.current.length,
         timestamp: Date.now(),
@@ -724,7 +799,7 @@ function DesktopStudio() {
     if (!recording) return;
     const interval = window.setInterval(send, 1000);
     return () => window.clearInterval(interval);
-  }, [recording, armed, mode, markerCount, clips]);
+  }, [recording, armed, mode, markerCount, clips, activeElapsedNow]);
 
   // ----- Storage -----
   // Restore the recordings folder chosen in a previous session (persisted in
@@ -906,6 +981,13 @@ function DesktopStudio() {
             resolution={resolution}
             onResolutionChange={handleResolutionChange}
             recording={recording}
+            paused={recPaused}
+            pauseSupported={
+              typeof MediaRecorder !== 'undefined' &&
+              typeof MediaRecorder.prototype.pause === 'function' &&
+              typeof MediaRecorder.prototype.resume === 'function'
+            }
+            onPauseToggle={handlePauseToggle}
             onStart={() => void startRecording()}
             onStop={() => void stopRecording()}
             onAddMarker={() => addMarker('manual')}
@@ -925,6 +1007,7 @@ function DesktopStudio() {
 
       <ClassroomFeedbackHud
         recording={recording}
+        paused={recPaused}
         elapsedMs={elapsedMs}
         clipNumber={clipCounterRef.current}
         markerCount={markerCount}

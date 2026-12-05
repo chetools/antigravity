@@ -17,6 +17,9 @@ export interface RecordingPanelProps {
   resolution: ResolutionPreset;
   onResolutionChange: (preset: ResolutionPreset) => void;
   recording: boolean;
+  paused: boolean;
+  pauseSupported: boolean;
+  onPauseToggle: () => void;
   onStart: () => void;
   onStop: () => void;
   onAddMarker: () => void;
@@ -50,6 +53,9 @@ export function RecordingPanel({
   resolution,
   onResolutionChange,
   recording,
+  paused,
+  pauseSupported,
+  onPauseToggle,
   onStart,
   onStop,
   onAddMarker,
@@ -192,6 +198,27 @@ export function RecordingPanel({
           >
             Start Recording
           </button>
+        )}
+        {recording && (
+          <button
+            type="button"
+            data-testid="pause-recording-btn"
+            onClick={onPauseToggle}
+            disabled={!pauseSupported}
+            title={
+              pauseSupported
+                ? 'Pause or resume recording (Space bar while recording)'
+                : 'Pause is not supported by this browser\u2019s MediaRecorder'
+            }
+            className="rounded-lg bg-[var(--accent-amber)] px-4 py-2 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {paused ? 'Resume' : 'Pause'}
+          </button>
+        )}
+        {recording && paused && (
+          <span data-testid="paused-label" className="text-sm font-semibold text-[var(--accent-amber)]">
+            Paused
+          </span>
         )}
         {mode === 'continuous' && (
           <button

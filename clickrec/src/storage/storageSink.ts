@@ -3,6 +3,67 @@ import type {
   StorageTier,
   WritableRecordingHandle,
 } from '../types/clickrec';
+import {
+  applyDurationPatchPlan,
+  computeDurationPatchPlan,
+} from '../recording/containerDuration';
+
+/** How much of a finished file's head is scanned for duration metadata. */
+const DURATION_HEAD_BYTES = 1024 * 1024;
+
+/**
+ * Reopens a finished recording file so its container duration metadata can
+ * be repaired after the recording writable has been closed.
+ */
+export interface DurationPatchTarget {
+  readFile: () => Promise<File>;
+  openWritable: (keepExistingData: boolean) => Promise<FileSystemWritableFileStream>;
+}
+
+/**
+ * Applies the duration patch plan for a finished file: same-length header
+ * overwrites are seek-written in place; a plan with an insertion (WebM
+ * files that lack a Duration element) rewrites the whole file.
+ */
+async function applyFileDurationPatch(
+  target: DurationPatchTarget,
+  mimeType: string,
+  durationMs: number,
+): Promise<number> {
+  const file = await target.readFile();
+  const headBuffer = await file.slice(0, DURATION_HEAD_BYTES).arrayBuffer();
+  const plan = computeDurationPatchPlan(new Uint8Array(headBuffer), mimeType, durationMs);
+  if (plan.overwrites.length === 0 && !plan.insertion) {
+    return 0;
+  }
+
+  if (plan.insertion) {
+    const full = new Uint8Array(await file.arrayBuffer());
+    const patched = applyDurationPatchPlan(full, plan);
+    const writable = await target.openWritable(false);
+    try {
+      await writable.write(patched);
+      await writable.close();
+    } catch (err) {
+      await writable.abort().catch(() => {});
+      throw err;
+    }
+    return plan.insertion.data.length;
+  }
+
+  const writable = await target.openWritable(true);
+  try {
+    for (const patch of plan.overwrites) {
+      await writable.seek(patch.offset);
+      await writable.write(patch.data);
+    }
+    await writable.close();
+  } catch (err) {
+    await writable.abort().catch(() => {});
+    throw err;
+  }
+  return 0;
+}
 
 interface DirectoryPickerOptions {
   id?: string;
@@ -51,6 +112,7 @@ function createSerializedStreamHandle(
   onAfterClose?: (
     bytesWritten: number,
   ) => Promise<{ sizeBytes: number; downloadUrl?: string; opfsPath?: string }>,
+  patchTarget?: DurationPatchTarget,
 ): WritableRecordingHandle {
   let writeChain: Promise<void> = Promise.resolve();
   let writeError: Error | null = null;
@@ -59,6 +121,7 @@ function createSerializedStreamHandle(
   let aborted = false;
   let streamAborted = false;
   let bytesWritten = 0;
+  let durationHint: { mimeType: string; durationMs: number } | null = null;
 
   const abortWritableOnce = async (): Promise<void> => {
     if (streamAborted) {
@@ -71,6 +134,10 @@ function createSerializedStreamHandle(
   return {
     tier,
     filename,
+
+    setDurationHint(mimeType: string, durationMs: number): void {
+      durationHint = { mimeType, durationMs };
+    },
 
     write(chunk: Blob): Promise<void> {
       if (closing || closed || aborted) {
@@ -132,11 +199,29 @@ function createSerializedStreamHandle(
 
       await writable.close();
 
-      if (onAfterClose) {
-        return onAfterClose(bytesWritten);
+      // Repair the container's duration metadata in the finished file
+      // (Chrome writes broken MP4 header durations / no WebM Duration).
+      // A patch failure must never lose the recording, so it is swallowed:
+      // the file stays playable, only its stated duration may be wrong.
+      let finalBytes = bytesWritten;
+      if (durationHint && patchTarget) {
+        try {
+          const inserted = await applyFileDurationPatch(
+            patchTarget,
+            durationHint.mimeType,
+            durationHint.durationMs,
+          );
+          finalBytes += inserted;
+        } catch {
+          // Keep the unpatched file.
+        }
       }
 
-      return { sizeBytes: bytesWritten };
+      if (onAfterClose) {
+        return onAfterClose(finalBytes);
+      }
+
+      return { sizeBytes: finalBytes };
     },
 
     async abort(): Promise<void> {
@@ -225,10 +310,15 @@ export class StorageSinkManager {
     let sizeBytes = 0;
     let closed = false;
     let aborted = false;
+    let durationHint: { mimeType: string; durationMs: number } | null = null;
 
     return {
       tier: 'blob',
       filename,
+
+      setDurationHint(hintMimeType: string, durationMs: number): void {
+        durationHint = { mimeType: hintMimeType, durationMs };
+      },
 
       write(chunk: Blob): Promise<void> {
         if (closed || aborted) {
@@ -246,8 +336,28 @@ export class StorageSinkManager {
           throw new Error('Recording handle is already closed or aborted.');
         }
         closed = true;
-        const blob = new Blob(chunks, { type: mimeType });
+        let blob = new Blob(chunks, { type: mimeType });
         chunks.length = 0;
+        // Repair the container's duration metadata before the download URL
+        // is created, so the downloaded file itself carries the true
+        // duration (see createSerializedStreamHandle for the disk path).
+        if (durationHint) {
+          try {
+            const raw = new Uint8Array(await blob.arrayBuffer());
+            const plan = computeDurationPatchPlan(
+              raw,
+              durationHint.mimeType,
+              durationHint.durationMs,
+            );
+            if (plan.overwrites.length > 0 || plan.insertion) {
+              const patched = applyDurationPatchPlan(raw, plan);
+              blob = new Blob([patched], { type: mimeType });
+              sizeBytes = patched.length;
+            }
+          } catch {
+            // Keep the unpatched blob.
+          }
+        }
         const downloadUrl = this.createObjectUrl(blob);
         return { sizeBytes, downloadUrl };
       },
@@ -381,7 +491,18 @@ export class StorageSinkManager {
         create: true,
       });
       const writable = await fileHandle.createWritable();
-      return createSerializedStreamHandle('fs-access', filename, writable);
+      const patchTarget: DurationPatchTarget = {
+        readFile: () => fileHandle.getFile(),
+        openWritable: (keepExistingData: boolean) =>
+          fileHandle.createWritable({ keepExistingData }),
+      };
+      return createSerializedStreamHandle(
+        'fs-access',
+        filename,
+        writable,
+        undefined,
+        patchTarget,
+      );
     }
 
     // Tier 2: Origin Private File System (OPFS)
@@ -405,6 +526,11 @@ export class StorageSinkManager {
           }
 
           const writable = await fileHandle.createWritable();
+          const patchTarget: DurationPatchTarget = {
+            readFile: () => fileHandle.getFile(),
+            openWritable: (keepExistingData: boolean) =>
+              fileHandle.createWritable({ keepExistingData }),
+          };
           return createSerializedStreamHandle(
             'opfs',
             filename,
@@ -418,6 +544,7 @@ export class StorageSinkManager {
                 opfsPath: filename,
               };
             },
+            patchTarget,
           );
         } catch {
           this.opfsWritableAvailable = false;

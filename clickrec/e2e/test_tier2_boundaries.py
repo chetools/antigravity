@@ -7,6 +7,7 @@ storage corruption recovery, recording locks, and SW sibling cache isolation.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -143,6 +144,50 @@ class TestTier2Boundaries(ClickRecTestCase):
 
         S.first_visible(self.page, S.STOP_RECORDING_BUTTON, description="Stop Recording button").click()
         expect(res_720).to_be_enabled(timeout=5000)
+        self.assertNoUncaughtPageErrors()
+
+    def test_t2_pause_resume_button_spacebar_and_waveform_always_visible(self) -> None:
+        """Waveform is present before recording; Pause button freezes the REC
+        timer with an amber PAUSED state; Space bar toggles pause/resume."""
+        self.open_studio()
+        self.wait_for_canvas_non_blank()
+
+        # Item 1: the waveform is rendered even though nothing is recording.
+        S.first_visible(self.page, S.AUDIO_WAVEFORM, description="Audio waveform (idle)")
+
+        S.first_visible(self.page, S.START_RECORDING_BUTTON, description="Start Recording button").click()
+        timer = S.first_visible(self.page, S.REC_TIMER_TEXT, timeout_ms=4000, description="REC timer")
+        time.sleep(1.2)
+
+        pause_btn = S.first_visible(self.page, S.PAUSE_RECORDING_BUTTON, description="Pause button")
+        self.assertIn("Pause", pause_btn.inner_text())
+        pause_btn.click()
+
+        S.first_visible(self.page, S.PAUSED_INDICATOR, timeout_ms=4000, description="PAUSED indicator")
+        pause_btn = S.first_visible(self.page, S.PAUSE_RECORDING_BUTTON, description="Resume button")
+        self.assertIn("Resume", pause_btn.inner_text())
+        frozen_1 = timer.inner_text()
+        time.sleep(1.3)
+        frozen_2 = timer.inner_text()
+        self.assertEqual(frozen_1, frozen_2, "REC timer must freeze while paused")
+
+        # Space bar (focus on the preview canvas, not a button) resumes.
+        canvas = S.first_visible(self.page, S.COMPOSITOR_CANVAS, description="PiP compositor canvas")
+        canvas.click(position={"x": 40, "y": 40})
+        self.page.keyboard.press("Space")
+        expect(self.page.get_by_test_id("paused-indicator")).to_be_hidden(timeout=4000)
+        resumed_1 = timer.inner_text()
+        time.sleep(1.25)
+        resumed_2 = timer.inner_text()
+        self.assertNotEqual(resumed_1, resumed_2, "REC timer must advance again after Space resume")
+
+        # Space again pauses; the button then resumes; stop saves the clip.
+        self.page.keyboard.press("Space")
+        S.first_visible(self.page, S.PAUSED_INDICATOR, timeout_ms=4000, description="PAUSED indicator after Space")
+        S.first_visible(self.page, S.PAUSE_RECORDING_BUTTON, description="Resume button").click()
+        expect(self.page.get_by_test_id("paused-indicator")).to_be_hidden(timeout=4000)
+        S.first_visible(self.page, S.STOP_RECORDING_BUTTON, description="Stop Recording button").click()
+        expect(self.page.get_by_text(re.compile(r"clip-001\.(mp4|webm)", re.I)).first).to_be_visible(timeout=8000)
         self.assertNoUncaughtPageErrors()
 
     def test_t2_continuous_zero_markers_still_has_segment(self) -> None:
