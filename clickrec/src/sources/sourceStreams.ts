@@ -2,13 +2,13 @@
  * Per-source cache for secondary camera streams.
  *
  * Toggling the shown secondary source must never tear down the other
- * source: each kind (`phone`, `local`) keeps its own live stream in this
- * cache, and toggling a kind back on re-attaches its cached stream to the
- * sub-video element immediately. Streams are only removed when their own
- * source ends or is explicitly disconnected.
+ * source: each kind (`phone`, `local`, `vdo`, `iriun`) keeps its own live
+ * stream in this cache, and toggling a kind back on re-attaches its cached
+ * stream to the sub-video element immediately. Streams are only removed
+ * when their own source ends or is explicitly disconnected.
  */
 
-export type CachedSourceKind = 'phone' | 'local';
+export type CachedSourceKind = 'phone' | 'local' | 'vdo' | 'iriun';
 
 export class SourceStreamCache {
   private readonly streams = new Map<CachedSourceKind, MediaStream>();
