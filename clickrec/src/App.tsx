@@ -14,6 +14,10 @@ import type {
   TriggerMode,
 } from './types/clickrec';
 import { AudioEngine } from './audio/audioEngine';
+import {
+  applyMicSelection,
+  buildStreamAfterAudioInit,
+} from './audio/audioReadiness';
 import { TriggerFsm } from './core/triggerFsm';
 import { calibrateFromPcm } from './dsp/realtimeClicker';
 import { PipCompositor } from './video/compositor';
@@ -467,7 +471,7 @@ function DesktopStudio() {
           findIriunCamera(lists.cameras) < 0
         ) {
           setSourceNote(
-            'Checked again just now — still no Iriun phone camera found. Check that Iriun is open on both the phone and this computer, and that the phone is plugged in by USB cable or on the same Wi-Fi network. If it still does not appear, turn on the Phone toggle at the top of this panel instead.',
+            'Checked again just now — still no Iriun phone camera found. Check that Iriun is open on both the phone and this computer, and that the phone is plugged in by USB cable or on the same Wi-Fi network. If it still does not appear, turn on the WebRTC toggle at the top of this panel instead.',
           );
         }
       })
@@ -569,18 +573,22 @@ function DesktopStudio() {
   const handleMicChange = useCallback(
     async (deviceId: string) => {
       setMicDeviceId(deviceId);
-      if (audioReadyRef.current && deviceId) {
-        try {
-          await getAudio().setMicDevice(deviceId);
-          setAudioError(null);
-        } catch (err) {
+      // From a cold state, choosing a microphone is what starts the
+      // audio engine, so the Recording audio waveform goes live at
+      // once; on a running engine the choice is a live device switch.
+      await applyMicSelection(deviceId, {
+        isAudioReady: () => audioReadyRef.current,
+        setMicDevice: (id) => getAudio().setMicDevice(id),
+        ensureAudio,
+        onSwitchSuccess: () => setAudioError(null),
+        onSwitchError: (err) => {
           setAudioError(
             `Microphone error: ${errorMessage(err, 'unable to switch microphone.')}`,
           );
-        }
-      }
+        },
+      });
     },
-    [getAudio],
+    [getAudio, ensureAudio],
   );
 
   const handleTriggerModeChange = useCallback((nextMode: TriggerMode) => {
@@ -657,7 +665,23 @@ function DesktopStudio() {
       const mime = negotiateRecorderMime();
       clipCounterRef.current += 1;
       const filename = formatClipFilename(clipCounterRef.current, mime.extension);
-      const stream = buildRecordingStream();
+      // Audio before stream: if the engine was never started (the mic
+      // was never armed or chosen), initialise it now with the
+      // selected microphone. When the microphone cannot be opened,
+      // refuse to record rather than silently producing a video-only
+      // clip; ensureAudio has already put the reason in audioError.
+      const stream = await buildStreamAfterAudioInit({
+        ensureAudio,
+        micDeviceId,
+        buildStream: buildRecordingStream,
+      });
+      if (!stream) {
+        clipCounterRef.current = Math.max(0, clipCounterRef.current - 1);
+        setRecordError(
+          'Recording not started: the microphone could not be opened. See the microphone error in the Audio Clicker panel.',
+        );
+        return;
+      }
       if (modeRef.current === 'continuous') {
         markersRef.current = [];
         setMarkerCount(0);
@@ -680,7 +704,7 @@ function DesktopStudio() {
       clipCounterRef.current = Math.max(0, clipCounterRef.current - 1);
       setRecordError(`Recording failed to start: ${errorMessage(err, 'unknown error')}`);
     }
-  }, [buildRecordingStream]);
+  }, [buildRecordingStream, ensureAudio, micDeviceId]);
 
   const stopRecording = useCallback(async () => {
     if (!recordingRef.current) return;

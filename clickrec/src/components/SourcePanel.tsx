@@ -38,10 +38,10 @@ function deviceLabel(device: MediaDeviceInfo, index: number, fallback: string): 
 }
 
 const TOGGLES: Array<{ kind: SourceKindUi; label: string; testId: string }> = [
-  { kind: 'phone', label: 'Phone', testId: 'source-phone' },
-  { kind: 'vdo', label: 'Phone via VDO.Ninja', testId: 'source-vdo' },
-  { kind: 'iriun', label: 'Phone via Iriun', testId: 'source-iriun' },
-  { kind: 'local', label: '2nd Local Camera', testId: 'source-local-camera' },
+  { kind: 'phone', label: 'WebRTC', testId: 'source-phone' },
+  { kind: 'vdo', label: 'VDONinja', testId: 'source-vdo' },
+  { kind: 'iriun', label: 'Iriun', testId: 'source-iriun' },
+  { kind: 'local', label: 'Webcam 2', testId: 'source-local-camera' },
 ];
 
 export function SourcePanel({
@@ -118,13 +118,13 @@ export function SourcePanel({
                 aria-checked={on}
                 data-testid={testId}
                 onClick={() => onToggleSource(kind, !on)}
-                className={`rounded-lg px-3 py-2 text-sm font-medium ${
+                className={`rounded-lg px-3 py-2 text-sm ${
                   on
-                    ? 'bg-[var(--accent-amber)] text-black'
-                    : 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                    ? 'bg-[var(--accent-amber)] font-semibold text-black'
+                    : 'bg-[var(--bg-elevated)] font-medium text-[var(--text-primary)]'
                 }`}
               >
-                {label} {on ? 'On' : 'Off'}
+                {label}
               </button>
             );
           })}
@@ -135,8 +135,8 @@ export function SourcePanel({
           but keeps its connection alive — turn it back on to restore it.
         </p>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          Adding your phone? Phone is the standard way. VDO.Ninja and Iriun
-          are alternatives if Phone does not connect.
+          Adding your phone? WebRTC is the standard way. VDONinja and Iriun
+          are alternatives if WebRTC does not connect.
         </p>
       </div>
 
@@ -199,7 +199,7 @@ export function SourcePanel({
                 The tab you shared is showing in the preview. If your phone is
                 not in the picture, switch to the VDO.Ninja tab and point your
                 phone's camera at its QR code, then come back and capture it
-                again. If it still does not appear, turn on the Phone toggle
+                again. If it still does not appear, turn on the WebRTC toggle
                 instead.
               </p>
               <button
