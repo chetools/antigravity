@@ -11,7 +11,6 @@ Provides:
 - Reusable init_script factories for permission denial, missing devices, two fake
   cameras, getDisplayMedia mock, audio constraint spy, wake lock spy, and
   showDirectoryPicker AbortError.
-- generate_clicker_wav(): synthetic 5.5 kHz dog-clicker RIFF WAVE generator.
 """
 
 from __future__ import annotations
@@ -366,55 +365,6 @@ def launch_chromium(
     if extra_args:
         args.extend(extra_args)
     return playwright.chromium.launch(headless=not headed, args=args)
-
-
-# ---------------------------------------------------------------------------
-# Synthetic 5.5 kHz Dog-Clicker WAV Generator
-# ---------------------------------------------------------------------------
-
-
-def generate_clicker_wav(
-    path: Path | str,
-    *,
-    duration_sec: float = 3.0,
-    click_times_sec: Sequence[float] = (0.8, 2.0),
-    sample_rate: int = 48000,
-    freq_hz: float = 5500.0,
-) -> Path:
-    """Write a 16-bit mono PCM RIFF WAVE file containing sharp 5.5 kHz clicker bursts."""
-    out_path = Path(path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    n_samples = max(1, int(round(duration_sec * sample_rate)))
-    burst_len = int(0.012 * sample_rate)  # 12 ms sharp click burst
-    decay_tau = 0.003 * sample_rate  # 3 ms exponential decay
-
-    pcm = [0] * n_samples
-    # Tiny deterministic ambient noise floor (~-60 dBFS)
-    for i in range(n_samples):
-        pcm[i] = int(round(20.0 * math.sin(2.0 * math.pi * 180.0 * i / sample_rate)))
-
-    for t_click in click_times_sec:
-        start_idx = int(round(t_click * sample_rate))
-        for j in range(burst_len):
-            idx = start_idx + j
-            if 0 <= idx < n_samples:
-                env = math.exp(-j / decay_tau)
-                val = 29000.0 * env * math.sin(2.0 * math.pi * freq_hz * j / sample_rate)
-                mixed = pcm[idx] + int(round(val))
-                pcm[idx] = max(-32767, min(32767, mixed))
-
-    with wave.open(str(out_path), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(struct.pack(f"<{n_samples}h", *pcm))
-
-    return out_path
-
-
-# ---------------------------------------------------------------------------
-# Reusable Init-Script Factories (Opaque-Box Browser API Hooks Only)
-# ---------------------------------------------------------------------------
 
 
 def script_deny_media_permission(error_name: str = "NotAllowedError") -> str:

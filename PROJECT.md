@@ -1,6 +1,6 @@
 # Project: ClickRec (`clickrec/`)
 
-Standalone dual-camera classroom Picture-in-Picture (PiP) recorder PWA with live dog-training audio-clicker start/stop, built in `/home/antigravity/chetools/antigravity/clickrec/` following all `AGENTS.md` and `clickcut/` conventions.
+Standalone dual-camera classroom Picture-in-Picture (PiP) recorder PWA with manual start/stop recording and manual markers, built in `/home/antigravity/chetools/antigravity/clickrec/` following all `AGENTS.md` and `clickcut/` conventions.
 
 ---
 
@@ -9,11 +9,11 @@ Standalone dual-camera classroom Picture-in-Picture (PiP) recorder PWA with live
 - **Stack (matches `clickcut/`):** React 19 (`^19.1.0`), Vite 6 (`^6.3.5`), TypeScript 5.8 (`^5.8.3`, project references `tsconfig.app.json` + `tsconfig.node.json` with `tsc -b`), Tailwind CSS v4 (`@tailwindcss/vite` `^4.3.5`), Vitest 3 (`^3.1.4`, `environment: 'node'`), `lucide-react` (`^1.87.0`).
 - **Additional runtime packages (installed in M1):** `peerjs` (`^1.5.4`), `qrcode` (`^1.5.4`), `@types/qrcode` (`^1.5.5`), `jsqr` (`^1.4.0`).
 - **Two routes in one SPA (`src/App.tsx`):**
-  - Default (Desktop Studio): Dual-camera PiP canvas compositor, audio clicker DSP + calibration + live HPF meter, recording controls (Clip-per-Click / Continuous + `.clickcut.json` export), 3-tier storage sink, Classroom Feedback HUD.
+  - Default (Desktop Studio): Dual-camera PiP canvas compositor, selectable microphone with phone-audio mix and chime cue, continuous recording controls with manual markers and `.clickcut.json` export, 3-tier storage sink, Classroom Feedback HUD.
   - `?mode=phone` (Phone Camera Mode): Minimal rear-camera capture (`facingMode: { ideal: 'environment' }`), front/back flip, auto-connect via `?mode=phone&peer=<id>` or serverless manual QR SDP fallback, full-screen live RECORDING tally synced via WebRTC DataChannel.
 - **Data Flow:**
   - Video: `Main Camera (getUserMedia)` + `Secondary Camera (WebRTC Phone | VDO.Ninja getDisplayMedia | 2nd Local/Continuity Camera)` → `PipCompositor` (2D `<canvas>` driven by 30 Hz `compositorTimer.worker.ts`) → `canvas.captureStream(30)`.
-  - Audio: `Laptop/USB Mic (AEC/NS/AGC disabled)` → splits to (1) `AudioWorkletNode('clicker-processor')` → silent `GainNode(0)` → `destination` (detection + 25 Hz HPF telemetry), and (2) `GainNode` → `MediaStreamAudioDestinationNode` (`recDest`). Optional `Phone WebRTC Audio` → `GainNode(0|1)` → `recDest` only (never speakers or detector). Optional `Chime Synth (440–780 Hz sine)` → `AudioContext.destination` ONLY (never `recDest`), with 350 ms worklet mute gate.
+  - Audio: `Laptop/USB Mic (AEC/NS/AGC disabled)` → `GainNode` → `MediaStreamAudioDestinationNode` (`recDest`). Optional `Phone WebRTC Audio` → `GainNode(0|1)` → `recDest` only (never speakers). Optional `Chime Synth (440–780 Hz sine)` → `AudioContext.destination` ONLY (never `recDest`), as a manual recording cue.
   - Recording & Storage: `new MediaStream([canvasVideoTrack, recDestAudioTrack])` → `MediaRecorder` (H.264 MP4 preferred, WebM fallback, 1 s timeslice) → serialized async write queue → `StorageSink` (Tier 1: File System Access API `showDirectoryPicker` → Tier 2: OPFS with `createWritable` check → Tier 3: Blob download).
   - ClickCut Interop: Continuous mode exports `.clickcut.json` conforming to `clickcut/src/types/project.ts` `SerializedProjectSession` (`version: 1`, marker times in seconds, exact `filename` + `fileSize`, `segmentRule: 'alternating'`, and **non-empty** pre-computed `takes[0].segments`).
 
@@ -32,18 +32,14 @@ Every feature from `ORIGINAL_REQUEST.md` and Survey Explorers 1–3 is assigned 
 | A5 | Secondary Source: 2nd Local / Continuity Camera | Second `videoinput` device picker with `devicechange` hot-plug support and duplicate-device warning | M3, M5 | ORIGINAL_REQUEST, survey_3 |
 | A6 | PiP Canvas Compositor & Quick Presets | Real-time 2D `<canvas>` compositor with aspect-preserving center-crop (`cover`) and 4 presets: `1/3 Bottom-Right` (default), `Swap`, `Main Only`, `Side-by-Side` | M3, M5 | ORIGINAL_REQUEST, survey_3 |
 | A7 | Freeform Drag & Resize PiP Box | Toggleable freeform PiP box with pointer drag + 4-corner resize handles, clamped normalized `[0..1]` rect saved to `localStorage` (`clickrec:pip-layout:v1`) | M3, M5 | ORIGINAL_REQUEST, survey_3 |
-| B1 | Live Audio Clicker DSP in `AudioWorkletNode` | 4th-order Butterworth 5 kHz HPF (`ButterworthHighPass4th`) + 5 ms peak/energy bins + causal trailing local RMS + 225 ms double-snap refractory merge inside `AudioWorkletNode` | M2 | ORIGINAL_REQUEST, survey_1, survey_3 |
-| B2 | Selectable Mic (No AEC/NS/AGC) + Phone Audio Mix | Selectable laptop/USB mic with `echoCancellation: false, noiseSuppression: false, autoGainControl: false` for detection; optional toggle to mix phone WebRTC audio into recording only | M2, M5 | ORIGINAL_REQUEST, survey_3 |
-| B3 | 3-Second Calibration Step | Guided 3 s PCM capture running `calibrateFromPcm` across `[3000, 4000, 5000, 6000, 7500]` Hz, recommending cutoff, sensitivity, and baseline floor with Apply/Retry | M2, M5 | ORIGINAL_REQUEST, survey_1, survey_3 |
-| B4 | Live HPF Level Meter | ~25 Hz worklet telemetry (HPF peak, crest ratio, threshold) driving low-overhead live meter with threshold tick and click/cooldown badge | M2, M5 | ORIGINAL_REQUEST, survey_3 |
-| B5 | Single-Click (1.5–2 s Cooldown) vs Double-Click FSM | Pure trigger FSM supporting Single-Click (`1500–2000 ms` cooldown, default `1750 ms`) vs Double-Click (2nd click window after 225 ms refractory) + Arm/Disarm switch | M2, M5 | ORIGINAL_REQUEST, survey_3 |
-| C1 | Clip-per-Click Recording Mode | Auto-starts/stops sequential clips (`clip-001.mp4`, `clip-002.mp4`, ...) on clicker trigger with saved clips tray | M4, M5 | ORIGINAL_REQUEST, survey_3 |
-| C2 | Continuous Mode + ClickCut Marker JSON Export | Continuous recording appending clicker markers; exports `.clickcut.json` (`SerializedProjectSession` v1 with populated `takes[0].segments`, `segmentRule: 'alternating'`, exact `filename` & `fileSize`) | M4, M5 | ORIGINAL_REQUEST, survey_1, survey_3 |
+| B2 | Selectable Mic (No AEC/NS/AGC) + Phone Audio Mix | Selectable laptop/USB mic with `echoCancellation: false, noiseSuppression: false, autoGainControl: false`; optional toggle to mix phone WebRTC audio into recording only | M2, M5 | ORIGINAL_REQUEST, survey_3 |
+| C1 | Manual Recording | Manual start/stop recording of sequential clips (`clip-001.mp4`, `clip-002.mp4`, ...) with saved clips tray | M4, M5 | ORIGINAL_REQUEST, survey_3 |
+| C2 | Continuous Mode + ClickCut Marker JSON Export | Continuous recording with manual markers added from the recording panel; exports `.clickcut.json` (`SerializedProjectSession` v1 with populated `takes[0].segments`, `segmentRule: 'alternating'`, exact `filename` & `fileSize`) | M4, M5 | ORIGINAL_REQUEST, survey_1, survey_3 |
 | C3 | H.264 1080p30 / 720p30 Toggle & MIME Negotiation | Resolution toggle locked while recording; negotiates H.264 MP4 → H.264 WebM → VP9/VP8 WebM with honest `.mp4`/`.webm` file extension | M4, M5 | ORIGINAL_REQUEST, survey_3 |
-| C4 | Web Worker Compositor Timer + Screen Wake Lock | Dedicated ES module Web Worker driving 30 Hz compositor ticks (background-tab safe); Screen Wake Lock acquired when armed/recording/phone-mode and re-acquired on `visibilitychange` | M3, M4, M5 | ORIGINAL_REQUEST, survey_3 |
+| C4 | Web Worker Compositor Timer + Screen Wake Lock | Dedicated ES module Web Worker driving 30 Hz compositor ticks (background-tab safe); Screen Wake Lock acquired while recording/phone-mode and re-acquired on `visibilitychange` | M3, M4, M5 | ORIGINAL_REQUEST, survey_3 |
 | C5 | 3-Tier Storage Sink | File System Access API (`showDirectoryPicker`) direct-to-disk streaming with serialized write queue → OPFS (`createWritable` check) → Blob download fallback | M4, M5 | ORIGINAL_REQUEST, survey_3 |
 | D1 | Classroom Red Border + Large REC Timer | Full-viewport `pointer-events: none` high-visibility red frame (`10px`) + large tabular-nums `REC` timer + clip/marker counter readable from blackboard | M5 | ORIGINAL_REQUEST, survey_3 |
-| D2 | Optional Chime Played Outside Recording | Web Audio sine chime (440–780 Hz) routed strictly to `AudioContext.destination` (never `recDest`) + 350 ms worklet mute gate | M2, M5 | ORIGINAL_REQUEST, survey_3 |
+| D2 | Optional Chime Played Outside Recording | Web Audio sine chime (440–780 Hz) routed strictly to `AudioContext.destination` (never `recDest`), used as a manual start/stop cue | M2, M5 | ORIGINAL_REQUEST, survey_3 |
 | D3 | Live RECORDING Status Synced to Phone | WebRTC DataChannel (`clickrec-ctrl`) JSON status sync on state change + 1 Hz heartbeat; phone renders full-screen red tally border + REC timer | M3, M5 | ORIGINAL_REQUEST, survey_3 |
 | E1 | Standalone PWA & Repo Integration | `clickrec/` React 19/Vite 6/TS/Tailwind v4/Vitest setup, `base: process.env.VITE_BASE_PATH || './'`, `public/sw.js` (`CACHE_PREFIX = 'clickrec-'` + scope guard), `site/index.html`, `README.md`, root `package.json` `deploy:clickrec`, unit tests, `npm run test` + `npm run build` + `npm run deploy:dry-run` | M1, M5, M6 | ORIGINAL_REQUEST, AGENTS.md, survey_1, survey_2 |
 
@@ -54,7 +50,7 @@ Every feature from `ORIGINAL_REQUEST.md` and Survey Explorers 1–3 is assigned 
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|--------------|--------|
 | M1 | Scaffold, PWA & Core Types | `clickrec/` project config, `npm install` + `package-lock.json`, PWA files (`public/icon.svg`, `public/manifest.webmanifest`, `public/sw.js` with `clickrec-` prefix), `index.html`, `src/main.tsx`, `src/index.css`, `src/types/clickrec.ts` | none | DONE (16 files, 3/3 tests, 5/5 Gate PASS) |
-| M2 | DSP, AudioWorklet & Trigger FSM | `src/dsp/butterworth.ts`, `src/dsp/realtimeClicker.ts`, `src/dsp/clickerWorklet.ts`, `src/audio/audioEngine.ts`, `src/core/triggerFsm.ts`, plus Vitest unit tests | M1 | IN_PROGRESS (`sub_orch_m2_r3`, `e1ae644908dfd9648688d2646f512e87`) |
+| M2 | Audio Engine | `src/audio/audioEngine.ts` (mic capture, recording mix, phone-audio mix, chime), plus Vitest unit tests | M1 | DONE |
 | M3 | PiP Compositor, Sources & WebRTC Phone | `src/layout/pipLayout.ts`, `src/workers/compositorTimer.worker.ts`, `src/video/compositor.ts`, `src/sources/cameraSources.ts`, `src/webrtc/qrCodec.ts`, `src/webrtc/signaling.ts`, plus Vitest unit tests | M1 | IN_PROGRESS (`sub_orch_m3_r3`, `9be0404a1c031415ccb5a1b62a3c77d6`) |
 | M4 | Recorder, 3-Tier Storage, Wake Lock & ClickCut Export | `src/recording/mimeNegotiator.ts`, `src/recording/recorderEngine.ts`, `src/storage/storageSink.ts`, `src/export/clickcutExport.ts`, `src/utils/wakeLock.ts`, plus Vitest unit tests | M1 | DONE (`sub_orch_m4_r3` 8 files, 38/38 tests, 5/5 Gate PASS) |
 | M5 | Studio UI, Phone UI & Repo Integration | `src/App.tsx`, all `src/components/*.tsx`, plus repo root `site/index.html`, `README.md`, root `package.json` (`deploy:clickrec`), full unit test + build + `npm run deploy:dry-run` verification | M2, M3, M4 | PLANNED |
@@ -76,9 +72,8 @@ All `clickrec/` code lives under `/home/antigravity/chetools/antigravity/clickre
   - `clickrec/src/main.tsx`, `clickrec/src/index.css`, `clickrec/src/types/clickrec.ts`
   - `clickrec/src/App.tsx` (minimal placeholder in M1 so `tsc -b && vite build` passes; M5 replaces `src/App.tsx`)
 - **M2 owns:**
-  - `clickrec/src/dsp/butterworth.ts`, `clickrec/src/dsp/realtimeClicker.ts`, `clickrec/src/dsp/clickerWorklet.ts`, `clickrec/src/dsp/realtimeClicker.test.ts`
   - `clickrec/src/audio/audioEngine.ts`, `clickrec/src/audio/audioEngine.test.ts` (optional unit test)
-  - `clickrec/src/core/triggerFsm.ts`, `clickrec/src/core/triggerFsm.test.ts`
+  - `clickrec/src/audio/audioReadiness.ts`, `clickrec/src/audio/audioReadiness.test.ts`
 - **M3 owns:**
   - `clickrec/src/layout/pipLayout.ts`, `clickrec/src/layout/pipLayout.test.ts`
   - `clickrec/src/workers/compositorTimer.worker.ts`
@@ -95,8 +90,7 @@ All `clickrec/` code lives under `/home/antigravity/chetools/antigravity/clickre
   - `clickrec/src/components/NativeDialog.tsx`
   - `clickrec/src/components/PreviewStage.tsx`
   - `clickrec/src/components/SourcePanel.tsx`
-  - `clickrec/src/components/ClickerPanel.tsx`
-  - `clickrec/src/components/CalibrationModal.tsx`
+  - `clickrec/src/components/AudioPanel.tsx`
   - `clickrec/src/components/RecordingPanel.tsx`
   - `clickrec/src/components/ClassroomFeedbackHud.tsx`
   - `clickrec/src/components/PhoneConnectModal.tsx`
@@ -116,25 +110,17 @@ All shared types live in `clickrec/src/types/clickrec.ts` (created in M1, import
 - `PipPreset = 'bottom-right' | 'swap' | 'main-only' | 'side-by-side'`
 - `NormalizedRect = { x: number; y: number; w: number; h: number }` (values in `[0, 1]`)
 - `PipLayoutState = { preset: PipPreset; freeformEnabled: boolean; freeformRect: NormalizedRect }`
-- `TriggerMode = 'single' | 'double'`
-- `RecordingMode = 'clip-per-click' | 'continuous'`
+- `RecordingMode = 'continuous'`
 - `ResolutionPreset = '1080p30' | '720p30'`
 - `SecondarySourceKind = 'none' | 'phone-peerjs' | 'phone-qr-sdp' | 'vdo-tab' | 'local-camera'`
 - `StorageTier = 'fs-access' | 'opfs' | 'blob'`
-- `ClickerDetection = { timeSec: number; peak: number; crestFactor: number; localRms: number }`
-- `ClickerTelemetry = { peak: number; crestFactor: number; threshold: number; noiseFloor: number; muted: boolean }`
-- `CalibrationResult = { recommendedCutoffHz: number; recommendedSensitivity: number; baselineRms: number; peakDbfs: number; bestCrest: number; sampleCount: number }`
-- `PhoneStatusPacket = { type: 'status'; recording: boolean; armed: boolean; mode: RecordingMode; elapsedMs: number; clipNumber: number; markerCount: number; timestamp: number }`
-- `ContinuousMarker = { id: string; timeSec: number; source: 'auto' | 'manual'; crestFactor?: number; peak?: number }`
+- `PhoneStatusPacket = { type: 'status'; recording: boolean; elapsedMs: number; clipNumber: number; timestamp: number }` (packets from older builds carrying extra fields are tolerated on parse and normalized)
+- `ContinuousMarker = { id: string; timeSec: number; source: 'manual' }`
 - `SavedClipRecord = { id: string; filename: string; mimeType: string; sizeBytes: number; durationMs: number; tier: StorageTier; createdAt: number; downloadUrl?: string; opfsPath?: string; markerCount?: number; clickCutJsonFilename?: string; clickCutJsonUrl?: string }`
 - `ClickCutSerializedSession` — exact match to `clickcut/src/types/project.ts` `SerializedProjectSession` (`version: 1`, `savedAt`, `sortMode`, `trimApplied`, `settings`, `takes`).
 
-### 2. M2 ↔ M5 (`src/dsp/`, `src/audio/`, `src/core/`)
-- `ButterworthHighPass4th(sampleRate: number, cutoffHz?: number)` — `reset()`, `processSample(x: number): number`, `processInPlace(samples: Float32Array): void`, `processBuffer(input: Float32Array, output?: Float32Array): Float32Array`.
-- `RealtimeClickerDetector(config: { sampleRate: number; cutoffHz?: number; sensitivity?: number; baselineRms?: number })` — `processSamples(mono: Float32Array, startTimeSec?: number): ClickerDetection[]`, `updateConfig(partial)`, `muteForSec(durationSec: number)`, `getTelemetry(): ClickerTelemetry`, `reset()`.
-- `calibrateFromPcm(pcm: Float32Array, sampleRate: number): CalibrationResult`.
-- `TriggerFsm(config: { mode: TriggerMode; cooldownMs: number; doubleClickWindowMs?: number; armed: boolean })` — `onClick(nowMs: number): { triggered: boolean; reason: 'triggered' | 'disarmed' | 'cooldown' | 'awaiting-second' }`, `setConfig(partial)`, `getState(): { armed: boolean; awaitingSecond: boolean; cooldownRemainingMs: number }`, `reset()`.
-- `AudioEngine` — `init(micDeviceId?: string): Promise<void>`, `setMicDevice(deviceId: string): Promise<void>`, `setPhoneAudioStream(stream: MediaStream | null): void`, `setPhoneAudioMixEnabled(enabled: boolean): void`, `updateDetectorConfig(partial)`, `playChime(kind: 'start' | 'stop' | 'marker'): void`, `captureCalibrationPcm(durationMs?: number): Promise<{ pcm: Float32Array; sampleRate: number }>`, `getRecordingAudioTrack(): MediaStreamTrack | null`, `onClick(cb)`, `onTelemetry(cb)`, `dispose(): Promise<void>`.
+### 2. M2 ↔ M5 (`src/audio/`)
+- `AudioEngine` — `init(micDeviceId?: string): Promise<void>`, `setMicDevice(deviceId: string): Promise<void>`, `setPhoneAudioStream(stream: MediaStream | null): void`, `setPhoneAudioMixEnabled(enabled: boolean): void`, `playChime(kind: 'start' | 'stop' | 'marker'): void`, `getRecordingAudioTrack(): MediaStreamTrack | null`, `getRecordingStream(): MediaStream | null`, `getRecordingAnalyser(): AnalyserNode | null`, `dispose(): Promise<void>`.
 
 ### 3. M3 ↔ M5 (`src/layout/`, `src/video/`, `src/sources/`, `src/webrtc/`)
 - `pipLayout.ts`: `DEFAULT_PIP_LAYOUT`, `PIP_LAYOUT_STORAGE_KEY = 'clickrec:pip-layout:v1'`, `clampNormalizedRect(rect)`, `loadPipLayout(storage?)`, `savePipLayout(state, storage?)`, `computeLayoutDraws(state, canvasW, canvasH, mainDims, subDims) → LayoutDrawOp[]`, `hitTestPipBox(nx, ny, rect) → PipHitTarget`.

@@ -13,7 +13,6 @@ Runs without requiring clickrec/dist/ to exist. Verifies:
    exactly once (and is idempotent on repeat calls), while reject=True rejects with NotAllowedError.
 5. clickcut_schema.validate_clickcut_session() accepts valid 0-, 1-, and 3-marker v1
    sessions and rejects schema violations and bool-as-int edge cases.
-6. generate_clicker_wav() creates a valid RIFF WAVE file.
 """
 
 from __future__ import annotations
@@ -40,7 +39,6 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 from e2e.clickcut_schema import validate_clickcut_session  # noqa: E402
 from e2e.harness import (  # noqa: E402
     SubpathStaticServer,
-    generate_clicker_wav,
     launch_chromium,
     script_deny_media_permission,
     script_mock_display_media,
@@ -350,25 +348,3 @@ class TestHarnessSelfCheck(unittest.TestCase):
         bad_order["takes"][0]["markers"][1]["time"] = 0.5
         self.assertTrue(validate_clickcut_session(bad_order))
 
-    def test_generate_clicker_wav_creates_valid_riff_wave(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="clickrec-wav-") as tmp:
-            wav_path = generate_clicker_wav(
-                Path(tmp) / "clicker.wav",
-                duration_sec=1.5,
-                click_times_sec=(0.4, 1.0),
-                sample_rate=48000,
-                freq_hz=5500.0,
-            )
-            self.assertTrue(wav_path.is_file())
-            raw = wav_path.read_bytes()
-            self.assertEqual(raw[:4], b"RIFF")
-            self.assertEqual(raw[8:12], b"WAVE")
-            with wave.open(str(wav_path), "rb") as wf:
-                self.assertEqual(wf.getnchannels(), 1)
-                self.assertEqual(wf.getsampwidth(), 2)
-                self.assertEqual(wf.getframerate(), 48000)
-                self.assertEqual(wf.getnframes(), 72000)
-
-
-if __name__ == "__main__":
-    unittest.main()

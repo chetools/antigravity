@@ -53,7 +53,7 @@ class TestTier2Boundaries(ClickRecTestCase):
         )
         self.assertNoUncaughtPageErrors()
 
-    def test_t2_rapid_preset_and_mode_toggles(self) -> None:
+    def test_t2_rapid_preset_toggles(self) -> None:
         self.open_studio()
         self.wait_for_canvas_non_blank()
 
@@ -63,18 +63,9 @@ class TestTier2Boundaries(ClickRecTestCase):
             S.first_visible(self.page, S.PIP_PRESET_MAIN_ONLY, description="Main Only preset"),
             S.first_visible(self.page, S.PIP_PRESET_SIDE_BY_SIDE, description="Side-by-Side preset"),
         ]
-        single_btn = S.first_visible(self.page, S.TRIGGER_SINGLE_CLICK, description="Single-Click mode")
-        double_btn = S.first_visible(self.page, S.TRIGGER_DOUBLE_CLICK, description="Double-Click mode")
-        clip_btn = S.first_visible(self.page, S.MODE_CLIP_PER_CLICK, description="Clip-per-Click mode")
-        cont_btn = S.first_visible(self.page, S.MODE_CONTINUOUS, description="Continuous mode")
-
         for _ in range(3):
             for btn in presets:
                 btn.click()
-            double_btn.click()
-            single_btn.click()
-            cont_btn.click()
-            clip_btn.click()
 
         self.wait_for_canvas_non_blank()
         self.assertNoUncaughtPageErrors()
@@ -193,7 +184,6 @@ class TestTier2Boundaries(ClickRecTestCase):
     def test_t2_continuous_zero_markers_still_has_segment(self) -> None:
         self.open_studio()
         self.wait_for_canvas_non_blank()
-        S.first_visible(self.page, S.MODE_CONTINUOUS, description="Continuous mode").click()
         S.first_visible(self.page, S.START_RECORDING_BUTTON, description="Start Recording button").click()
         time.sleep(1.2)
         S.first_visible(self.page, S.STOP_RECORDING_BUTTON, description="Stop Recording button").click()
@@ -241,19 +231,6 @@ class TestTier2Boundaries(ClickRecTestCase):
         S.first_visible(
             self.page, S.DUPLICATE_CAMERA_WARNING, timeout_ms=4000, description="Duplicate camera warning"
         )
-        self.assertNoUncaughtPageErrors()
-
-    def test_t2_calibration_cancel_mid_capture(self) -> None:
-        self.open_studio()
-        S.first_visible(self.page, S.CALIBRATE_BUTTON, description="Calibrate button").click()
-        dialog = S.first_visible(self.page, S.DIALOG, description="Calibration dialog")
-        start_btn = S.any_visible(self.page, S.CALIBRATION_START_BUTTON, timeout_ms=2000)
-        if start_btn is not None:
-            start_btn.click()
-
-        time.sleep(0.5)
-        S.first_visible(self.page, S.CALIBRATION_CANCEL_BUTTON, description="Cancel calibration button").click()
-        expect(dialog).to_be_hidden(timeout=4000)
         self.assertNoUncaughtPageErrors()
 
     def test_t2_sw_preserves_sibling_clickcut_cache(self) -> None:

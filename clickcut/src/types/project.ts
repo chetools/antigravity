@@ -1,6 +1,4 @@
 export type SortMode = 'obs_filename' | 'file_modified' | 'manual';
-export type SegmentRule = 'bookends' | 'alternating' | 'manual_only';
-export type PaddingMode = 'symmetric-all' | 'edge-only' | 'asymmetric';
 export type ExportMode = 'smart_cut' | 'compatibility' | 'native_script';
 
 export interface AudioTrackInfo {
@@ -16,9 +14,6 @@ export interface AudioTrackInfo {
 export interface Marker {
   id: string;
   time: number; // seconds from take start
-  source: 'auto' | 'manual';
-  crestFactor?: number;
-  peak?: number;
 }
 
 export interface Segment {
@@ -28,14 +23,6 @@ export interface Segment {
   role: 'bookend-start' | 'middle' | 'bookend-end';
   excluded: boolean;
   userOverride?: boolean;
-}
-
-export interface ClickerEnvelope {
-  binDurationSec: number;
-  hpPeak: Float32Array;
-  hpEnergy: Float32Array;
-  sampleRate: number;
-  hpfCutoffHz: number;
 }
 
 export interface StreamInfo {
@@ -66,25 +53,15 @@ export interface Take {
   lastModified: number;
   streamInfo: StreamInfo;
   selectedAudioTrackIndex: number; // 0 = Track 1
-  sensitivity: number; // 0..1, higher = more sensitive
-  hpfCutoffHz: number;
-  clickPaddingSec: number;
   markers: Marker[];
   segments: Segment[];
   waveformPeaks: Float32Array; // interleaved min/max pairs at 40 pairs/sec
-  envelope: ClickerEnvelope | null;
   scanStatus: ScanStatus;
   scanProgress: number;
   scanError?: string;
 }
 
 export interface ProjectSettings {
-  segmentRule: SegmentRule;
-  paddingMode: PaddingMode;
-  globalClickPaddingSec: number;
-  preClickPaddingSec: number;
-  postClickPaddingSec: number;
-  defaultHpfCutoffHz: number;
   defaultAudioTrackIndex: number;
 }
 
@@ -159,23 +136,10 @@ export interface ExportResult {
   opfsFilename?: string;
 }
 
-export interface CalibrationResult {
-  recommendedCutoffHz: number;
-  recommendedSensitivity: number;
-  measuredCrestFactor: number;
-  peakDbfs: number;
-  dominantBandLabel: string;
-  sampleWindowStart: number;
-  sampleWindowEnd: number;
-}
-
 export interface SerializedTakeState {
   filename: string;
   fileSize: number;
   selectedAudioTrackIndex: number;
-  sensitivity: number;
-  hpfCutoffHz: number;
-  clickPaddingSec: number;
   markers: Marker[];
   segments: Segment[];
 }

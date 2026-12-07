@@ -28,7 +28,6 @@ describe('clickrec core types and constants', () => {
       globalClickPaddingSec: 0.25,
       preClickPaddingSec: 0.25,
       postClickPaddingSec: 0.25,
-      defaultHpfCutoffHz: 5000,
       defaultAudioTrackIndex: 0,
     });
   });
@@ -45,8 +44,6 @@ describe('clickrec core types and constants', () => {
           filename: 'lecture-001.mp4',
           fileSize: 42_000_000,
           selectedAudioTrackIndex: 0,
-          sensitivity: 6,
-          hpfCutoffHz: 5000,
           clickPaddingSec: 0.25,
           markers: [
             { id: 'm-1', time: 2.5, source: 'auto', crestFactor: 11.4, peak: 0.42 },

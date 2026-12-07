@@ -4,8 +4,8 @@ A multi-project repository where each project lives in its own top-level directo
 
 ## Projects
 
-- **[ClickCut](./clickcut/)** — Zero-install client-side OBS video trimmer PWA with automatic dog-training clicker detection, WebCodecs Smart Cut export, and MKV playback fallback.
-- **[ClickRec](./clickrec/)** — Dual-camera classroom Picture-in-Picture recorder PWA with WebRTC phone camera mode, VDO.Ninja tab capture, live audio-clicker start/stop, and ClickCut marker JSON export.
+- **[ClickCut](./clickcut/)** — Zero-install client-side OBS video trimmer PWA with manual markers, WebCodecs Smart Cut export, and MKV playback fallback.
+- **[ClickRec](./clickrec/)** — Dual-camera classroom Picture-in-Picture recorder PWA with WebRTC phone camera mode, VDO.Ninja tab capture, manual recording controls and markers, and ClickCut marker JSON export.
 - **[Liquid-Level Estimator](./liquid-level-estimator/)** — Client-side iPhone Safari WebGPU reverse ray-tracing PWA for scale-free liquid level estimation in clear glass cups.
 
 ## Repository Structure

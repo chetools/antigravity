@@ -205,25 +205,14 @@ class TestTier1Features(ClickRecTestCase):
         self.assertNoUncaughtPageErrors()
 
     # ------------------------------------------------------------------
-    # B1–B5: Live Audio Clicker
+    # Audio: Microphone & Phone Mix
     # ------------------------------------------------------------------
-
-    def test_t1_b1_audio_worklet_clicker_active(self) -> None:
-        self.open_studio()
-        S.first_visible(self.page, S.MIC_SELECT, description="Microphone selector")
-        # Arming or initializing audio activates the AudioWorklet clicker pipeline
-        arm = S.first_visible(self.page, S.ARM_CLICKER_TOGGLE, description="Arm clicker toggle")
-        arm.click()
-        S.first_visible(self.page, S.HPF_LEVEL_METER, description="HPF level meter")
-        self.assertNoUncaughtPageErrors()
 
     def test_t1_b2_mic_constraints_and_phone_mix_toggle(self) -> None:
         self.open_studio(init_scripts=[script_spy_audio_constraints()])
         S.first_visible(self.page, S.MIC_SELECT, description="Microphone selector")
-        # Ensure audio capture has initialized (arming or studio startup triggers getUserMedia audio)
-        arm = S.any_visible(self.page, S.ARM_CLICKER_TOGGLE, timeout_ms=2000)
-        if arm is not None:
-            arm.click()
+        # Start recording so audio capture initializes (this triggers getUserMedia audio)
+        S.first_visible(self.page, S.START_RECORDING_BUTTON, description="Start Recording button").click()
 
         self.page.wait_for_function(
             "() => Array.isArray(window.__e2eAudioConstraints) && window.__e2eAudioConstraints.length > 0",
@@ -244,52 +233,12 @@ class TestTier1Features(ClickRecTestCase):
 
         phone_mix = S.first_visible(self.page, S.PHONE_AUDIO_MIX_TOGGLE, description="Phone audio mix toggle")
         phone_mix.click()
+        S.first_visible(self.page, S.STOP_RECORDING_BUTTON, description="Stop Recording button").click()
         self.assertNoUncaughtPageErrors()
 
-    def test_t1_b3_three_second_calibration_modal(self) -> None:
-        self.open_studio()
-        S.first_visible(self.page, S.CALIBRATE_BUTTON, description="Calibrate button").click()
-        dialog = S.first_visible(self.page, S.DIALOG, description="Calibration modal dialog")
-        expect(dialog).to_be_visible()
-
-        start_btn = S.any_visible(self.page, S.CALIBRATION_START_BUTTON, timeout_ms=2000)
-        if start_btn is not None:
-            start_btn.click()
-
-        # 3-second real PCM calibration capture -> Apply & Retry buttons appear
-        apply_btn = S.first_visible(
-            self.page, S.CALIBRATION_APPLY_BUTTON, timeout_ms=8000, description="Apply calibration button"
-        )
-        S.first_visible(self.page, S.CALIBRATION_RETRY_BUTTON, timeout_ms=3000, description="Retry calibration button")
-        apply_btn.click()
-        self.assertNoUncaughtPageErrors()
-
-    def test_t1_b4_live_hpf_level_meter(self) -> None:
-        self.open_studio()
-        meter = S.first_visible(self.page, S.HPF_LEVEL_METER, description="Live HPF level meter")
-        expect(meter).to_be_visible()
-        self.assertNoUncaughtPageErrors()
-
-    def test_t1_b5_trigger_mode_and_arm_switch(self) -> None:
-        self.open_studio()
-        single_btn = S.first_visible(self.page, S.TRIGGER_SINGLE_CLICK, description="Single-Click trigger mode")
-        double_btn = S.first_visible(self.page, S.TRIGGER_DOUBLE_CLICK, description="Double-Click trigger mode")
-        double_btn.click()
-        single_btn.click()
-
-        arm = S.first_visible(self.page, S.ARM_CLICKER_TOGGLE, description="Arm/Disarm clicker switch")
-        arm.click()
-        arm.click()
-        self.assertNoUncaughtPageErrors()
-
-    # ------------------------------------------------------------------
-    # C1–C5: Recording Modes & Storage
-    # ------------------------------------------------------------------
-
-    def test_t1_c1_clip_per_click_recording_and_tray(self) -> None:
+    def test_t1_c1_manual_recording_and_tray(self) -> None:
         self.open_studio()
         self.wait_for_canvas_non_blank()
-        S.first_visible(self.page, S.MODE_CLIP_PER_CLICK, description="Clip-per-Click mode").click()
         S.first_visible(self.page, S.START_RECORDING_BUTTON, description="Start Recording button").click()
         S.first_visible(self.page, S.REC_HUD_BADGE, timeout_ms=4000, description="REC HUD badge")
         time.sleep(1.2)
@@ -302,7 +251,6 @@ class TestTier1Features(ClickRecTestCase):
     def test_t1_c2_continuous_mode_and_clickcut_json(self) -> None:
         self.open_studio()
         self.wait_for_canvas_non_blank()
-        S.first_visible(self.page, S.MODE_CONTINUOUS, description="Continuous recording mode").click()
         S.first_visible(self.page, S.START_RECORDING_BUTTON, description="Start Recording button").click()
         S.first_visible(self.page, S.REC_HUD_BADGE, timeout_ms=4000, description="REC HUD badge")
 
@@ -362,15 +310,16 @@ class TestTier1Features(ClickRecTestCase):
 
     def test_t1_c6_live_audio_waveform(self) -> None:
         # The recording-audio waveform is present and stays live once the
-        # clicker is armed (audio engine running).
+        # audio engine is running (a microphone has been chosen).
         self.open_studio()
         waveform = S.first_visible(
             self.page, S.AUDIO_WAVEFORM, description="Recording audio waveform"
         )
         expect(waveform).to_be_visible()
-        S.first_visible(self.page, S.ARM_CLICKER_TOGGLE, description="Arm clicker").click()
+        S.first_visible(self.page, S.START_RECORDING_BUTTON, description="Start Recording button").click()
         self.page.wait_for_timeout(600)
         expect(waveform).to_be_visible()
+        S.first_visible(self.page, S.STOP_RECORDING_BUTTON, description="Stop Recording button").click()
         self.assertNoUncaughtPageErrors()
 
     # ------------------------------------------------------------------

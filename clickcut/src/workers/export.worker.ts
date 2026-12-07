@@ -361,13 +361,9 @@ async function handlePreflight(
     lastModified: t.file.lastModified,
     streamInfo: t.streamInfo,
     selectedAudioTrackIndex: t.selectedAudioTrackIndex,
-    sensitivity: 0.55,
-    hpfCutoffHz: 5000,
-    clickPaddingSec: 0.25,
     markers: [],
     segments: [],
     waveformPeaks: new Float32Array(0),
-    envelope: null,
     scanStatus: 'ready',
     scanProgress: 1,
   }));

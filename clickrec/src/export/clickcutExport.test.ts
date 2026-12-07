@@ -37,9 +37,7 @@ describe('clickcutExport', () => {
         {
           id: 'm1',
           timeSec: 3.25,
-          source: 'auto',
-          crestFactor: 12.4,
-          peak: 0.45,
+          source: 'manual',
         },
         {
           id: 'm2',
@@ -47,8 +45,6 @@ describe('clickcutExport', () => {
           source: 'manual',
         },
       ],
-      hpfCutoffHz: 5500,
-      sensitivity: 0.65,
     });
     const after = Date.now();
 
@@ -65,7 +61,6 @@ describe('clickcutExport', () => {
       globalClickPaddingSec: 0.25,
       preClickPaddingSec: 0.25,
       postClickPaddingSec: 0.25,
-      defaultHpfCutoffHz: 5500,
       defaultAudioTrackIndex: 0,
     });
 
@@ -75,26 +70,20 @@ describe('clickcutExport', () => {
       'clickPaddingSec',
       'fileSize',
       'filename',
-      'hpfCutoffHz',
       'markers',
       'segments',
       'selectedAudioTrackIndex',
-      'sensitivity',
     ]);
     expect(take.filename).toBe('session-001.mp4');
     expect(take.fileSize).toBe(12_345_678);
     expect(take.selectedAudioTrackIndex).toBe(0);
-    expect(take.sensitivity).toBe(0.65);
-    expect(take.hpfCutoffHz).toBe(5500);
     expect(take.clickPaddingSec).toBe(0.25);
 
-    // Verify optional fields preserved when finite and omitted when absent
+    // Verify marker fields
     expect(take.markers[0]).toEqual({
       id: 'm1',
       time: 3.25,
-      source: 'auto',
-      crestFactor: 12.4,
-      peak: 0.45,
+      source: 'manual',
     });
     expect(take.markers[1]).toEqual({
       id: 'm2',
@@ -115,8 +104,6 @@ describe('clickcutExport', () => {
         fileSize: 1000,
         durationSec: 12,
         markers: [],
-        hpfCutoffHz: 5000,
-        sensitivity: 0.55,
       });
 
       expect(session.takes[0].segments).toEqual([
@@ -135,9 +122,7 @@ describe('clickcutExport', () => {
         filename: 'take.mp4',
         fileSize: 1000,
         durationSec: 12,
-        markers: [{ id: 'm1', timeSec: 2, source: 'auto' }],
-        hpfCutoffHz: 5000,
-        sensitivity: 0.55,
+        markers: [{ id: 'm1', timeSec: 2, source: 'manual' }],
       });
 
       expect(session.takes[0].segments).toEqual([
@@ -226,7 +211,7 @@ describe('clickcutExport', () => {
         const markers: ContinuousMarker[] = tc.times.map((t, idx) => ({
           id: `m-${idx}`,
           timeSec: t,
-          source: 'auto',
+          source: 'manual',
         }));
 
         const session = buildClickCutProjectJson({
@@ -234,8 +219,6 @@ describe('clickcutExport', () => {
           fileSize: 5_000_000,
           durationSec: 20,
           markers,
-          hpfCutoffHz: 5000,
-          sensitivity: 0.55,
         });
 
         const segs = session.takes[0].segments;
@@ -255,40 +238,32 @@ describe('clickcutExport', () => {
   });
 
   describe('marker normalization and deduplication', () => {
-    it('sorts ascending, clamps to [0.02, duration - 0.02], rounds to 4 decimals, and deduplicates within 15 ms preferring manual', () => {
+    it('sorts ascending, clamps to [0.02, duration - 0.02], rounds to 4 decimals, and deduplicates within 15 ms keeping the first marker', () => {
       const session = buildClickCutProjectJson({
         filename: 'unsorted.mp4',
         fileSize: 2048,
         durationSec: 10,
         markers: [
-          { id: 'late', timeSec: 12.5, source: 'auto' }, // clamps to 9.98
-          { id: 'auto-near', timeSec: 5.0, source: 'auto', crestFactor: 9.1 },
-          { id: 'manual-near', timeSec: 5.01, source: 'manual' }, // < 0.015 -> replaces auto-near
+          { id: 'late', timeSec: 12.5, source: 'manual' }, // clamps to 9.98
+          { id: 'auto-near', timeSec: 5.0, source: 'manual' },
+          { id: 'manual-near', timeSec: 5.01, source: 'manual' }, // < 0.015 after the 5.0 marker -> dropped
           { id: 'manual-first', timeSec: 7.123456, source: 'manual' }, // rounds to 7.1235
-          { id: 'auto-second', timeSec: 7.133, source: 'auto' }, // < 0.015 after manual -> dropped
-          { id: 'distinct', timeSec: 7.15, source: 'auto' }, // >= 0.015 after 7.1235 -> kept
-          { id: 'early', timeSec: -2.0, source: 'auto' }, // clamps to 0.02
-          { id: 'nan-time', timeSec: Number.NaN, source: 'auto' }, // dropped
-          {
-            id: '   ',
-            timeSec: 3.0,
-            source: 'auto',
-            crestFactor: Number.POSITIVE_INFINITY,
-            peak: Number.NaN,
-          },
+          { id: 'auto-second', timeSec: 7.133, source: 'manual' }, // < 0.015 after manual -> dropped
+          { id: 'distinct', timeSec: 7.15, source: 'manual' }, // >= 0.015 after 7.1235 -> kept
+          { id: 'early', timeSec: -2.0, source: 'manual' }, // clamps to 0.02
+          { id: 'nan-time', timeSec: Number.NaN, source: 'manual' }, // dropped
+          { id: '   ', timeSec: 3.0, source: 'manual' },
         ],
-        hpfCutoffHz: 5000,
-        sensitivity: 0.55,
       });
 
       const markers = session.takes[0].markers;
       expect(markers).toEqual([
-        { id: 'early', time: 0.02, source: 'auto' },
-        { id: 'rec-8', time: 3, source: 'auto' },
-        { id: 'manual-near', time: 5.01, source: 'manual' },
+        { id: 'early', time: 0.02, source: 'manual' },
+        { id: 'rec-8', time: 3, source: 'manual' },
+        { id: 'auto-near', time: 5, source: 'manual' },
         { id: 'manual-first', time: 7.1235, source: 'manual' },
-        { id: 'distinct', time: 7.15, source: 'auto' },
-        { id: 'late', time: 9.98, source: 'auto' },
+        { id: 'distinct', time: 7.15, source: 'manual' },
+        { id: 'late', time: 9.98, source: 'manual' },
       ]);
       expect('crestFactor' in markers[1]).toBe(false);
       expect('peak' in markers[1]).toBe(false);
@@ -302,17 +277,12 @@ describe('clickcutExport', () => {
           filename: 'empty.webm',
           fileSize: -100,
           durationSec: badDuration,
-          markers: [{ id: 'm1', timeSec: 1, source: 'auto' }],
-          hpfCutoffHz: -50,
-          sensitivity: Number.NaN,
+          markers: [{ id: 'm1', timeSec: 1, source: 'manual' }],
         });
 
         expect(session.takes[0].markers).toEqual([]);
         expect(session.takes[0].segments).toEqual([]);
         expect(session.takes[0].fileSize).toBe(0);
-        expect(session.takes[0].hpfCutoffHz).toBe(5000);
-        expect(session.settings.defaultHpfCutoffHz).toBe(5000);
-        expect(session.takes[0].sensitivity).toBe(0.55);
       }
 
       expect(buildClickCutSegments(0, [])).toEqual([]);
@@ -324,14 +294,11 @@ describe('clickcutExport', () => {
         filename: 'tiny.mp4',
         fileSize: 512,
         durationSec: 0.03,
-        markers: [{ id: 'm1', timeSec: 0.015, source: 'auto' }],
-        hpfCutoffHz: 4000,
-        sensitivity: 1.5,
+        markers: [{ id: 'm1', timeSec: 0.015, source: 'manual' }],
       });
 
-      expect(session.takes[0].sensitivity).toBe(1);
       expect(session.takes[0].markers).toEqual([
-        { id: 'm1', time: 0.015, source: 'auto' },
+        { id: 'm1', time: 0.015, source: 'manual' },
       ]);
       expect(session.takes[0].segments).toEqual([
         {
@@ -356,10 +323,7 @@ describe('clickcutExport', () => {
         fileSize: 64,
         durationSec: 0.00001,
         markers: [],
-        hpfCutoffHz: 5000,
-        sensitivity: -0.5,
       });
-      expect(ultraTiny.takes[0].sensitivity).toBe(0);
       expect(ultraTiny.takes[0].segments).toHaveLength(1);
       expect(ultraTiny.takes[0].segments[0].end).toBeGreaterThan(0);
     });

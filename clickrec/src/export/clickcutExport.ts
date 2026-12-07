@@ -15,13 +15,6 @@ function round4(value: number): number {
   return Number(value.toFixed(4));
 }
 
-function clamp01(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0.55;
-  }
-  return Math.min(1, Math.max(0, value));
-}
-
 function normalizeContinuousMarkers(
   markers: ContinuousMarker[],
   durationSec: number,
@@ -43,20 +36,11 @@ function normalizeContinuousMarkers(
     }
 
     const clamped = Math.min(maxTime, Math.max(minTime, m.timeSec));
-    const marker: ClickCutMarker = {
+    mapped.push({
       id: m.id.trim() || `rec-${i}`,
       time: round4(clamped),
       source: m.source,
-    };
-
-    if (typeof m.crestFactor === 'number' && Number.isFinite(m.crestFactor)) {
-      marker.crestFactor = m.crestFactor;
-    }
-    if (typeof m.peak === 'number' && Number.isFinite(m.peak)) {
-      marker.peak = m.peak;
-    }
-
-    mapped.push(marker);
+    });
   }
 
   mapped.sort((a, b) => a.time - b.time);
@@ -173,11 +157,6 @@ export function buildClickCutProjectJson(
       ? round4(opts.durationSec) || opts.durationSec
       : 0;
 
-  const safeHpfCutoffHz =
-    Number.isFinite(opts.hpfCutoffHz) && opts.hpfCutoffHz > 0
-      ? Math.round(opts.hpfCutoffHz)
-      : DEFAULT_CLICKCUT_SETTINGS.defaultHpfCutoffHz;
-
   const safeFileSize =
     Number.isFinite(opts.fileSize) && opts.fileSize > 0
       ? Math.round(opts.fileSize)
@@ -189,7 +168,6 @@ export function buildClickCutProjectJson(
   const settings: ClickCutSettings = {
     ...DEFAULT_CLICKCUT_SETTINGS,
     segmentRule: 'alternating',
-    defaultHpfCutoffHz: safeHpfCutoffHz,
   };
 
   return {
@@ -203,8 +181,6 @@ export function buildClickCutProjectJson(
         filename: opts.filename,
         fileSize: safeFileSize,
         selectedAudioTrackIndex: 0,
-        sensitivity: clamp01(opts.sensitivity),
-        hpfCutoffHz: safeHpfCutoffHz,
         clickPaddingSec: DEFAULT_CLICKCUT_SETTINGS.globalClickPaddingSec,
         markers: normalizedMarkers,
         segments,

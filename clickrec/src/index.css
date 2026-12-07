@@ -218,7 +218,7 @@ input[type="range"].studio-range:focus-visible {
   outline-offset: 3px;
 }
 
-/* Native <progress> styling for calibration & meter bars */
+/* Native <progress> styling */
 progress.studio-progress {
   appearance: none;
   height: 6px;
@@ -266,14 +266,6 @@ progress.studio-progress::-moz-progress-bar {
 .rec-hud-pill-paused {
   border-color: var(--accent-amber);
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65), 0 0 24px rgba(245, 158, 11, 0.35);
-}
-
-.rec-screen-border-armed {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 55;
-  border: 4px solid rgba(245, 158, 11, 0.55);
 }
 
 .rec-hud-pill {

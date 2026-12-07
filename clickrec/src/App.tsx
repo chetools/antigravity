@@ -1,25 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  CalibrationResult,
-  ClickerTelemetry,
   ContinuousMarker,
   NormalizedRect,
   PhoneStatusPacket,
   PipLayoutState,
   PipPreset,
-  RecordingMode,
   ResolutionPreset,
   SavedClipRecord,
   StorageTier,
-  TriggerMode,
 } from './types/clickrec';
 import { AudioEngine } from './audio/audioEngine';
 import {
   applyMicSelection,
   buildStreamAfterAudioInit,
 } from './audio/audioReadiness';
-import { TriggerFsm } from './core/triggerFsm';
-import { calibrateFromPcm } from './dsp/realtimeClicker';
 import { PipCompositor } from './video/compositor';
 import { loadPipLayout, savePipLayout } from './layout/pipLayout';
 import {
@@ -42,8 +36,7 @@ import { WakeLockManager } from './utils/wakeLock';
 import { PreviewStage } from './components/PreviewStage';
 import { SourcePanel, type SourceKindUi } from './components/SourcePanel';
 import { PhoneConnectModal } from './components/PhoneConnectModal';
-import { ClickerPanel } from './components/ClickerPanel';
-import { CalibrationModal } from './components/CalibrationModal';
+import { AudioPanel } from './components/AudioPanel';
 import { RecordingPanel, type ClickCutExportInfo } from './components/RecordingPanel';
 import { AudioWaveform } from './components/AudioWaveform';
 import { ClassroomFeedbackHud } from './components/ClassroomFeedbackHud';
@@ -67,20 +60,11 @@ function DesktopStudio() {
   // ----- Engine instances (created once) -----
   const compositorRef = useRef<PipCompositor | null>(null);
   const audioRef = useRef<AudioEngine | null>(null);
-  const fsmRef = useRef<TriggerFsm | null>(null);
   const recorderRef = useRef<RecorderEngine | null>(null);
   const sinkRef = useRef<StorageSinkManager | null>(null);
   const hostRef = useRef<PhoneHostSession | null>(null);
   const wakeLockRef = useRef<WakeLockManager | null>(null);
 
-  if (!fsmRef.current) {
-    fsmRef.current = new TriggerFsm({
-      mode: 'single',
-      cooldownMs: 1750,
-      doubleClickWindowMs: 900,
-      armed: false,
-    });
-  }
   if (!recorderRef.current) recorderRef.current = new RecorderEngine();
   if (!sinkRef.current) sinkRef.current = new StorageSinkManager();
   if (!wakeLockRef.current) wakeLockRef.current = new WakeLockManager();
@@ -118,23 +102,12 @@ function DesktopStudio() {
   const [sourceNote, setSourceNote] = useState<string | null>(null);
   const [vdoCaptured, setVdoCaptured] = useState(false);
 
-  const [telemetry, setTelemetry] = useState<ClickerTelemetry | null>(null);
-  const [triggerMode, setTriggerMode] = useState<TriggerMode>('single');
-  const [cooldownMs, setCooldownMs] = useState(1750);
-  const [armed, setArmed] = useState(false);
-  const armedRef = useRef(false);
   const [chimeEnabled, setChimeEnabled] = useState(false);
   const chimeRef = useRef(false);
   const [phoneMixEnabled, setPhoneMixEnabled] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [fsmNote, setFsmNote] = useState<string | null>(null);
-  const [cutoffHz, setCutoffHz] = useState(5000);
-  const [sensitivity, setSensitivity] = useState(0.5);
   const audioReadyRef = useRef(false);
 
-  const [mode, setMode] = useState<RecordingMode>('clip-per-click');
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
   const [recording, setRecording] = useState(false);
   const recordingRef = useRef(false);
   const [recPaused, setRecPaused] = useState(false);
@@ -155,7 +128,6 @@ function DesktopStudio() {
   const [recordError, setRecordError] = useState<string | null>(null);
 
   const [phoneModalOpen, setPhoneModalOpen] = useState(false);
-  const [calibModalOpen, setCalibModalOpen] = useState(false);
   const [phoneStatus, setPhoneStatus] = useState('Not connected');
   const [peerUrl, setPeerUrl] = useState<string | null>(null);
   const peerStartedRef = useRef(false);
@@ -569,7 +541,7 @@ function DesktopStudio() {
       });
   }, [getHost]);
 
-  // ----- Clicker handlers -----
+  // ----- Audio handlers -----
   const handleMicChange = useCallback(
     async (deviceId: string) => {
       setMicDeviceId(deviceId);
@@ -590,16 +562,6 @@ function DesktopStudio() {
     },
     [getAudio, ensureAudio],
   );
-
-  const handleTriggerModeChange = useCallback((nextMode: TriggerMode) => {
-    setTriggerMode(nextMode);
-    fsmRef.current?.setConfig({ mode: nextMode });
-  }, []);
-
-  const handleCooldownChange = useCallback((ms: number) => {
-    setCooldownMs(ms);
-    fsmRef.current?.setConfig({ cooldownMs: ms });
-  }, []);
 
   const handleChimeChange = useCallback((enabled: boolean) => {
     setChimeEnabled(enabled);
@@ -626,8 +588,8 @@ function DesktopStudio() {
     return fromEngine ?? 0;
   }, []);
 
-  const addMarker = useCallback((source: 'auto' | 'manual', peak?: number, crest?: number) => {
-    if (!recordingRef.current || modeRef.current !== 'continuous') return;
+  const addMarker = useCallback(() => {
+    if (!recordingRef.current) return;
     // Markers taken while paused would land at wrong timestamps (the file
     // contains no media for the paused interval), so they are ignored.
     if (recPausedRef.current) return;
@@ -637,9 +599,7 @@ function DesktopStudio() {
       {
         id: `marker-${markersRef.current.length + 1}-${Date.now()}`,
         timeSec,
-        source,
-        ...(peak !== undefined ? { peak } : {}),
-        ...(crest !== undefined ? { crestFactor: crest } : {}),
+        source: 'manual',
       },
     ];
     setMarkerCount(markersRef.current.length);
@@ -666,7 +626,7 @@ function DesktopStudio() {
       clipCounterRef.current += 1;
       const filename = formatClipFilename(clipCounterRef.current, mime.extension);
       // Audio before stream: if the engine was never started (the mic
-      // was never armed or chosen), initialise it now with the
+      // was never chosen), initialise it now with the
       // selected microphone. When the microphone cannot be opened,
       // refuse to record rather than silently producing a video-only
       // clip; ensureAudio has already put the reason in audioError.
@@ -678,14 +638,12 @@ function DesktopStudio() {
       if (!stream) {
         clipCounterRef.current = Math.max(0, clipCounterRef.current - 1);
         setRecordError(
-          'Recording not started: the microphone could not be opened. See the microphone error in the Audio Clicker panel.',
+          'Recording not started: the microphone could not be opened. See the microphone error in the Audio panel.',
         );
         return;
       }
-      if (modeRef.current === 'continuous') {
-        markersRef.current = [];
-        setMarkerCount(0);
-      }
+      markersRef.current = [];
+      setMarkerCount(0);
       await recorderRef.current?.startRecording(stream, filename, sinkRef.current!, {
         resolution: resolutionRef.current,
         mime,
@@ -711,7 +669,6 @@ function DesktopStudio() {
     const recorder = recorderRef.current;
     if (!recorder) return;
     const clipNumber = clipCounterRef.current;
-    const wasContinuous = modeRef.current === 'continuous';
     const sessionMarkers = [...markersRef.current];
     try {
       const result = await recorder.stopRecording();
@@ -736,19 +693,16 @@ function DesktopStudio() {
         createdAt: Date.now(),
         ...(result.downloadUrl ? { downloadUrl: result.downloadUrl } : {}),
         ...(result.opfsPath ? { opfsPath: result.opfsPath } : {}),
-        ...(wasContinuous ? { markerCount: sessionMarkers.length } : {}),
+        markerCount: sessionMarkers.length,
       };
       setClips((prev) => [...prev, record]);
 
-      if (wasContinuous) {
-        const session = buildClickCutProjectJson({
+      const session = buildClickCutProjectJson({
           filename,
           fileSize: result.sizeBytes,
           durationSec: durationMs / 1000,
-          markers: sessionMarkers,
-          hpfCutoffHz: cutoffHz,
-          sensitivity,
-        });
+        markers: sessionMarkers,
+      });
         const jsonText = JSON.stringify(session, null, 2);
         const jsonFilename = formatClickCutFilename(filename);
         if (clickCutUrlRef.current) URL.revokeObjectURL(clickCutUrlRef.current);
@@ -758,14 +712,11 @@ function DesktopStudio() {
         void sinkRef.current
           ?.writeSmallTextFile(jsonFilename, jsonText, 'application/json')
           .catch(() => {});
-      }
 
       if (chimeRef.current && audioReadyRef.current) {
         audioRef.current?.playChime('stop');
       }
-      if (!armedRef.current) {
-        await wakeLockRef.current?.release();
-      }
+      await wakeLockRef.current?.release();
     } catch (err) {
       recordingRef.current = false;
       recPausedRef.current = false;
@@ -773,12 +724,7 @@ function DesktopStudio() {
       setRecording(false);
       setRecordError(`Recording failed to stop cleanly: ${errorMessage(err, 'unknown error')}`);
     }
-  }, [activeElapsedNow, cutoffHz, sensitivity]);
-
-  const startRecordingRef = useRef(startRecording);
-  startRecordingRef.current = startRecording;
-  const stopRecordingRef = useRef(stopRecording);
-  stopRecordingRef.current = stopRecording;
+  }, [activeElapsedNow]);
 
   // ----- Pause / resume -----
   const handlePauseToggle = useCallback(() => {
@@ -826,61 +772,6 @@ function DesktopStudio() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleArmedChange = useCallback(
-    async (next: boolean) => {
-      setArmed(next);
-      armedRef.current = next;
-      fsmRef.current?.setConfig({ armed: next });
-      if (next) {
-        await ensureAudio(micDeviceId || undefined);
-        await wakeLockRef.current?.acquire();
-      } else if (!recordingRef.current) {
-        await wakeLockRef.current?.release();
-      }
-    },
-    [ensureAudio, micDeviceId],
-  );
-
-  // ----- Clicker wiring: telemetry + trigger FSM -----
-  useEffect(() => {
-    const audio = getAudio();
-    const offTelemetry = audio.onTelemetry((t) => setTelemetry(t));
-    const offClick = audio.onClick((detection) => {
-      const fsm = fsmRef.current;
-      if (!fsm) return;
-      const result = fsm.onClick(Date.now());
-      if (!result.triggered) {
-        if (result.reason === 'awaiting-second') {
-          setFsmNote('First click heard — waiting for the second click.');
-        } else if (result.reason === 'cooldown') {
-          setFsmNote('Click ignored (cooldown).');
-        }
-        return;
-      }
-      // While paused the recorder is mid-clip: a clicker trigger must not
-      // stop/start a clip or drop a marker, so it is ignored entirely.
-      if (recPausedRef.current) {
-        setFsmNote('Click ignored while recording is paused.');
-        return;
-      }
-      setFsmNote('Clicker trigger fired.');
-      if (modeRef.current === 'continuous') {
-        if (recordingRef.current) {
-          addMarker('auto', detection.peak, detection.crestFactor);
-          if (chimeRef.current) audio.playChime('marker');
-        }
-      } else if (recordingRef.current) {
-        void stopRecordingRef.current();
-      } else {
-        void startRecordingRef.current();
-      }
-    });
-    return () => {
-      offTelemetry();
-      offClick();
-    };
-  }, [addMarker, getAudio]);
-
   // ----- Recording elapsed timer -----
   useEffect(() => {
     if (!recording) return;
@@ -898,11 +789,8 @@ function DesktopStudio() {
       const packet: PhoneStatusPacket = {
         type: 'status',
         recording: recordingRef.current,
-        armed: armedRef.current,
-        mode: modeRef.current,
         elapsedMs: recordingRef.current ? activeElapsedNow() : 0,
         clipNumber: Math.max(1, clipCounterRef.current),
-        markerCount: markersRef.current.length,
         timestamp: Date.now(),
       };
       host.sendStatus(packet);
@@ -911,7 +799,7 @@ function DesktopStudio() {
     if (!recording) return;
     const interval = window.setInterval(send, 1000);
     return () => window.clearInterval(interval);
-  }, [recording, armed, mode, markerCount, clips, activeElapsedNow]);
+  }, [recording, markerCount, clips, activeElapsedNow]);
 
   // ----- Storage -----
   // Restore the recordings folder chosen in a previous session (persisted in
@@ -990,27 +878,6 @@ function DesktopStudio() {
     }
   }, []);
 
-  // ----- Calibration -----
-  const handleCalibrationCapture = useCallback(async (): Promise<CalibrationResult> => {
-    const ok = await ensureAudio(micDeviceId || undefined);
-    if (!ok) throw new Error('Microphone is not available for calibration.');
-    const capture = await getAudio().captureCalibrationPcm(3000);
-    return calibrateFromPcm(capture.pcm, capture.sampleRate);
-  }, [ensureAudio, getAudio, micDeviceId]);
-
-  const handleCalibrationApply = useCallback(
-    (result: CalibrationResult) => {
-      setCutoffHz(result.recommendedCutoffHz);
-      setSensitivity(result.recommendedSensitivity);
-      getAudio().updateDetectorConfig({
-        cutoffHz: result.recommendedCutoffHz,
-        sensitivity: result.recommendedSensitivity,
-        baselineRms: result.baselineRms,
-      });
-    },
-    [getAudio],
-  );
-
   const duplicateWarning =
     sourceKind === 'local' &&
     secondDeviceId !== '' &&
@@ -1068,32 +935,21 @@ function DesktopStudio() {
             iriunCamera={iriunCamera}
             onRecheckDevices={handleRecheckDevices}
           />
-          <ClickerPanel
+          <AudioPanel
             microphones={microphones}
             micDeviceId={micDeviceId}
             onMicDeviceChange={(id) => void handleMicChange(id)}
-            telemetry={telemetry}
-            triggerMode={triggerMode}
-            onTriggerModeChange={handleTriggerModeChange}
-            cooldownMs={cooldownMs}
-            onCooldownChange={handleCooldownChange}
-            armed={armed}
-            onArmedChange={(next) => void handleArmedChange(next)}
             chimeEnabled={chimeEnabled}
             onChimeChange={handleChimeChange}
             phoneMixEnabled={phoneMixEnabled}
             onPhoneMixChange={handlePhoneMixChange}
-            onCalibrate={() => setCalibModalOpen(true)}
             audioError={audioError}
-            fsmNote={fsmNote}
           />
         </div>
 
         <div className="flex flex-col gap-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
           <AudioWaveform getAnalyser={() => audioRef.current?.getRecordingAnalyser() ?? null} />
           <RecordingPanel
-            mode={mode}
-            onModeChange={setMode}
             resolution={resolution}
             onResolutionChange={handleResolutionChange}
             recording={recording}
@@ -1106,7 +962,7 @@ function DesktopStudio() {
             onPauseToggle={handlePauseToggle}
             onStart={() => void startRecording()}
             onStop={() => void stopRecording()}
-            onAddMarker={() => addMarker('manual')}
+            onAddMarker={() => addMarker()}
             markerCount={markerCount}
             clips={clips}
             clickCutExport={clickCutExport}
@@ -1126,8 +982,6 @@ function DesktopStudio() {
         paused={recPaused}
         elapsedMs={elapsedMs}
         clipNumber={clipCounterRef.current}
-        markerCount={markerCount}
-        mode={mode}
       />
 
       <PhoneConnectModal
@@ -1136,13 +990,6 @@ function DesktopStudio() {
         peerUrl={peerUrl}
         peerStatus={phoneStatus}
         onStartPeerJs={handleStartPeerJs}
-      />
-
-      <CalibrationModal
-        open={calibModalOpen}
-        onClose={() => setCalibModalOpen(false)}
-        onCapture={handleCalibrationCapture}
-        onApply={handleCalibrationApply}
       />
 
       <video ref={mainVideoRef} autoPlay playsInline muted style={hiddenVideoStyle} aria-hidden="true" />

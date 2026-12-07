@@ -16,7 +16,6 @@ import {
   ExportProgress,
   ExportResult,
   PreflightResult,
-  ProjectSettings,
   Take,
 } from '../types/project';
 import type {
@@ -29,7 +28,6 @@ import { NativeDialog } from './NativeDialog';
 interface ExportModalProps {
   open: boolean;
   takes: Take[];
-  settings: ProjectSettings;
   onClose: () => void;
   onAnnounce: (msg: string) => void;
 }
@@ -55,7 +53,6 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
 export function ExportModal({
   open,
   takes,
-  settings,
   onClose,
   onAnnounce,
 }: ExportModalProps) {
@@ -90,10 +87,10 @@ export function ExportModal({
         file: t.file,
         selectedAudioTrackIndex: t.selectedAudioTrackIndex,
         streamInfo: t.streamInfo,
-        intervals: computeKeptIntervals(t, settings),
+        intervals: computeKeptIntervals(t),
       }))
       .filter((j) => j.intervals.length > 0);
-  }, [takes, settings]);
+  }, [takes]);
 
   const totalKeptDuration = useMemo(() => {
     return jobs.reduce(
@@ -104,8 +101,8 @@ export function ExportModal({
 
   const scriptBundle = useMemo(() => {
     if (mode !== 'native_script' || takes.length === 0) return null;
-    return generateScriptBundle(takes, settings, outputFilename || 'clickcut_export.mp4');
-  }, [mode, takes, settings, outputFilename]);
+    return generateScriptBundle(takes, outputFilename || 'clickcut_export.mp4');
+  }, [mode, takes, outputFilename]);
 
   // Run Pre-Flight check whenever Export modal opens
   useEffect(() => {

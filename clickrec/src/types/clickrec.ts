@@ -18,9 +18,7 @@ export interface PipLayoutState {
   freeformRect: NormalizedRect;
 }
 
-export type TriggerMode = 'single' | 'double';
-
-export type RecordingMode = 'clip-per-click' | 'continuous';
+export type RecordingMode = 'continuous';
 
 export type ResolutionPreset = '1080p30' | '720p30';
 
@@ -33,47 +31,18 @@ export type SecondarySourceKind =
 
 export type StorageTier = 'fs-access' | 'opfs' | 'blob';
 
-export interface ClickerDetection {
-  timeSec: number;
-  peak: number;
-  crestFactor: number;
-  localRms: number;
-}
-
-export interface ClickerTelemetry {
-  peak: number;
-  crestFactor: number;
-  threshold: number;
-  noiseFloor: number;
-  muted: boolean;
-}
-
-export interface CalibrationResult {
-  recommendedCutoffHz: number;
-  recommendedSensitivity: number;
-  baselineRms: number;
-  peakDbfs: number;
-  bestCrest: number;
-  sampleCount: number;
-}
-
 export interface PhoneStatusPacket {
   type: 'status';
   recording: boolean;
-  armed: boolean;
-  mode: RecordingMode;
   elapsedMs: number;
   clipNumber: number;
-  markerCount: number;
   timestamp: number;
 }
 
 export interface ContinuousMarker {
   id: string;
   timeSec: number;
-  source: 'auto' | 'manual';
-  crestFactor?: number;
-  peak?: number;
+  source: 'manual';
 }
 
 export interface SavedClipRecord {
@@ -124,7 +93,6 @@ export interface ClickCutSettings {
   globalClickPaddingSec: number;
   preClickPaddingSec: number;
   postClickPaddingSec: number;
-  defaultHpfCutoffHz: number;
   defaultAudioTrackIndex: number;
 }
 
@@ -132,8 +100,6 @@ export interface ClickCutTake {
   filename: string;
   fileSize: number;
   selectedAudioTrackIndex: number;
-  sensitivity: number;
-  hpfCutoffHz: number;
   clickPaddingSec: number;
   markers: ClickCutMarker[];
   segments: ClickCutSegment[];
@@ -149,46 +115,10 @@ export interface ClickCutSerializedSession {
 }
 
 // ============================================================================
-// 2. M2 ↔ M5 Supporting Contract Types (DSP, Audio, Trigger FSM)
+// 2. Supporting Contract Types (Audio)
 // ============================================================================
 
-export interface RealtimeClickerConfig {
-  sampleRate: number;
-  cutoffHz?: number;
-  sensitivity?: number;
-  baselineRms?: number;
-}
-
-export interface TriggerFsmConfig {
-  mode: TriggerMode;
-  cooldownMs: number;
-  doubleClickWindowMs?: number;
-  armed: boolean;
-}
-
-export type TriggerReason =
-  | 'triggered'
-  | 'disarmed'
-  | 'cooldown'
-  | 'awaiting-second';
-
-export interface TriggerResult {
-  triggered: boolean;
-  reason: TriggerReason;
-}
-
-export interface TriggerFsmState {
-  armed: boolean;
-  awaitingSecond: boolean;
-  cooldownRemainingMs: number;
-}
-
 export type ChimeKind = 'start' | 'stop' | 'marker';
-
-export interface CalibrationPcmCapture {
-  pcm: Float32Array;
-  sampleRate: number;
-}
 
 // ============================================================================
 // 3. M3 ↔ M5 Supporting Contract Types (Layout, Compositor, Sources, WebRTC)
@@ -286,8 +216,6 @@ export interface ClickCutExportOptions {
   fileSize: number;
   durationSec: number;
   markers: ContinuousMarker[];
-  hpfCutoffHz: number;
-  sensitivity: number;
 }
 
 // ============================================================================
@@ -312,6 +240,5 @@ export const DEFAULT_CLICKCUT_SETTINGS: ClickCutSettings = {
   globalClickPaddingSec: 0.25,
   preClickPaddingSec: 0.25,
   postClickPaddingSec: 0.25,
-  defaultHpfCutoffHz: 5000,
   defaultAudioTrackIndex: 0,
 };

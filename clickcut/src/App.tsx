@@ -13,14 +13,11 @@ import {
   Keyboard,
   Redo2,
   Scissors,
-  SlidersHorizontal,
   Sparkles,
   Undo2,
   Upload,
 } from 'lucide-react';
-import { CalibrationModal } from './components/CalibrationModal';
 import { ExportModal } from './components/ExportModal';
-import { RulesModal } from './components/RulesModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { TakesBin } from './components/TakesBin';
 import { MasterTimelineStrip } from './components/MasterTimelineStrip';
@@ -44,11 +41,7 @@ import {
   saveSessionToIndexedDb,
   serializeProjectSession,
 } from './storage/sessionStore';
-import {
-  CalibrationResult,
-  SerializedProjectSession,
-  Take,
-} from './types/project';
+import { SerializedProjectSession, Take } from './types/project';
 import type { ScannerRequest, ScannerResponse } from './workers/scanner.worker';
 
 export function App() {
@@ -73,23 +66,7 @@ export function App() {
 
   // Modals
   const [exportOpen, setExportOpen] = useState(false);
-  const [rulesOpen, setRulesOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [calibrationState, setCalibrationState] = useState<{
-    open: boolean;
-    takeId: string | null;
-    takeName: string;
-    loading: boolean;
-    error: string | null;
-    result: CalibrationResult | null;
-  }>({
-    open: false,
-    takeId: null,
-    takeName: '',
-    loading: false,
-    error: null,
-    result: null,
-  });
 
   const activeTake = useMemo(
     () => present.takes.find((t) => t.id === present.activeTakeId) ?? null,
@@ -97,7 +74,7 @@ export function App() {
   );
 
   const masterTimeline = useMemo(
-    () => buildMasterTimeline(present.takes, present.trimApplied, present.settings),
+    () => buildMasterTimeline(present.takes, present.trimApplied),
     [present.takes, present.trimApplied, present.settings],
   );
 
@@ -145,7 +122,6 @@ export function App() {
           duration: msg.duration,
           streamInfo: msg.streamInfo,
           waveformPeaks: msg.waveformPeaks,
-          envelope: msg.envelope,
           ...(match && match.markers.length > 0
             ? {
                 preservedMarkers: match.markers,
@@ -159,19 +135,6 @@ export function App() {
           takeId: msg.takeId,
           error: msg.error,
         });
-      } else if (msg.type === 'CALIBRATE_RESULT') {
-        setCalibrationState((prev) => ({
-          ...prev,
-          loading: false,
-          result: msg.result,
-          error: null,
-        }));
-      } else if (msg.type === 'CALIBRATE_ERROR') {
-        setCalibrationState((prev) => ({
-          ...prev,
-          loading: false,
-          error: msg.error,
-        }));
       }
     };
 
@@ -209,7 +172,7 @@ export function App() {
     return () => clearTimeout(timer);
   }, [present]);
 
-  // Trigger rescans for any take pushed back to 'scanning' by Calibration or AudioTrack change
+  // Trigger rescans for any take pushed back to 'scanning' by an audio-track change
   const scanningIdsRef = useRef<Set<string>>(new Set());
 
   const enqueueTakeScan = useCallback((take: Take) => {
@@ -220,7 +183,6 @@ export function App() {
       takeId: take.id,
       file: take.file,
       audioTrackIndex: take.selectedAudioTrackIndex,
-      hpfCutoffHz: take.hpfCutoffHz,
     } satisfies ScannerRequest);
   }, []);
 
@@ -273,25 +235,6 @@ export function App() {
     } finally {
       setDemoLoading(null);
     }
-  };
-
-  const handleCalibrateSlice = (take: Take, startSec: number, endSec: number) => {
-    setCalibrationState({
-      open: true,
-      takeId: take.id,
-      takeName: take.filename,
-      loading: true,
-      error: null,
-      result: null,
-    });
-    scannerWorkerRef.current?.postMessage({
-      type: 'CALIBRATE_SLICE',
-      requestId: crypto.randomUUID(),
-      file: take.file,
-      audioTrackIndex: take.selectedAudioTrackIndex,
-      startSec,
-      endSec,
-    } satisfies ScannerRequest);
   };
 
   const handleExportProjectJson = () => {
@@ -374,7 +317,7 @@ export function App() {
         if (activeTake) {
           e.preventDefault();
           dispatch({ type: 'ADD_MARKER', takeId: activeTake.id, time: currentTime });
-          announce(`Placed manual click marker at ${formatTimecode(currentTime)}.`);
+          announce(`Placed marker at ${formatTimecode(currentTime)}.`);
         }
       } else if (e.key.toLowerCase() === 't') {
         e.preventDefault();
@@ -457,7 +400,7 @@ export function App() {
               ClickCut
             </h1>
             <p className="m-0 text-[11px] text-[#9aa7b8]">
-              Zero-install OBS clicker trimmer · Local WebCodecs
+              Zero-install OBS video trimmer · Local WebCodecs
             </p>
           </div>
         </div>
@@ -515,15 +458,6 @@ export function App() {
               <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setRulesOpen(true)}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#2d3542] bg-[#181c23] px-2.5 text-xs font-medium text-[#cbd5e1] hover:text-[#eef2f6]"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Rules</span>
-          </button>
 
           <button
             type="button"
@@ -608,7 +542,6 @@ export function App() {
             takes={present.takes}
             activeTake={activeTake}
             trimApplied={present.trimApplied}
-            settings={present.settings}
             masterTimeline={masterTimeline}
             currentTime={currentTime}
             onTimeUpdate={setCurrentTime}
@@ -623,7 +556,6 @@ export function App() {
             currentTime={currentTime}
             selectedMarkerId={present.selectedMarkerId}
             trimApplied={present.trimApplied}
-            settings={present.settings}
             onSeek={(t) => playerRef.current?.seekTakeTime(t)}
             onSelectMarker={(id) => dispatch({ type: 'SELECT_MARKER', markerId: id })}
             onAddMarker={(takeId, t) => dispatch({ type: 'ADD_MARKER', takeId, time: t })}
@@ -633,16 +565,9 @@ export function App() {
             onDeleteMarker={(takeId, markerId) =>
               dispatch({ type: 'DELETE_MARKER', takeId, markerId })
             }
-            onResetAutoMarkers={(takeId) =>
-              dispatch({ type: 'RESET_AUTO_MARKERS', takeId })
-            }
             onToggleSegment={(takeId, segmentId) =>
               dispatch({ type: 'TOGGLE_SEGMENT', takeId, segmentId })
             }
-            onChangeSensitivity={(takeId, sens) =>
-              dispatch({ type: 'SET_TAKE_SENSITIVITY', takeId, sensitivity: sens })
-            }
-            onCalibrateSlice={handleCalibrateSlice}
           />
 
           <MasterTimelineStrip
@@ -665,7 +590,6 @@ export function App() {
           takes={present.takes}
           activeTakeId={present.activeTakeId}
           sortMode={present.sortMode}
-          settings={present.settings}
           compatibility={compatibility}
           onSelectTake={(id) => {
             dispatch({ type: 'SET_ACTIVE_TAKE', takeId: id });
@@ -707,44 +631,8 @@ export function App() {
       <ExportModal
         open={exportOpen}
         takes={present.takes}
-        settings={present.settings}
         onClose={() => setExportOpen(false)}
         onAnnounce={announce}
-      />
-
-      <RulesModal
-        open={rulesOpen}
-        settings={present.settings}
-        onClose={() => setRulesOpen(false)}
-        onApplySegmentRule={(rule, applyToAll) =>
-          dispatch({ type: 'APPLY_SEGMENT_RULE', rule, applyToAllTakes: applyToAll })
-        }
-        onUpdateSettings={(partial, applyPaddingToAll) =>
-          dispatch({ type: 'UPDATE_SETTINGS', settings: partial, applyPaddingToAll })
-        }
-      />
-
-      <CalibrationModal
-        open={calibrationState.open}
-        takeName={calibrationState.takeName}
-        loading={calibrationState.loading}
-        error={calibrationState.error}
-        result={calibrationState.result}
-        onClose={() =>
-          setCalibrationState((prev) => ({ ...prev, open: false }))
-        }
-        onApply={(applyToAll) => {
-          if (calibrationState.result) {
-            dispatch({
-              type: 'APPLY_CALIBRATION',
-              takeId: calibrationState.takeId,
-              calibration: calibrationState.result,
-              applyToAll,
-            });
-            announce('Applied clicker calibration and queued rescan.');
-          }
-          setCalibrationState((prev) => ({ ...prev, open: false }));
-        }}
       />
 
       <ShortcutsModal

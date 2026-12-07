@@ -1,10 +1,8 @@
 """Tier 4 E2E Tests: Real-world classroom end-to-end scenarios.
 
-Implements all 4 classroom workflows specified in TEST_INFRA.md:
-1. Full Lecture Clip-per-Click Session
-2. Continuous Lecture with Clicker Markers + ClickCut Export
-3. Dual-Camera Classroom Setup: Phone Tab + Desktop Studio
-4. PWA Subpath Hosting & Offline/Reload Persistence
+Implements the classroom workflows specified in TEST_INFRA.md:
+1. Dual-Camera Classroom Setup: Phone Tab + Desktop Studio
+2. PWA Subpath Hosting & Offline/Reload Persistence
 """
 
 from __future__ import annotations
@@ -35,86 +33,8 @@ from e2e.harness import ClickRecTestCase, SUBPATH_PREFIX, script_spy_wake_lock  
 class TestTier4Scenarios(ClickRecTestCase):
     """Tier 4: End-to-end classroom scenarios exercising full user journeys."""
 
-    def test_t4_lecture_clip_per_click_session(self) -> None:
-        """Scenario 1: Calibrate mic, arm Single-Click + chime, record clip-001 & clip-002."""
-        self.open_studio(init_scripts=[script_spy_wake_lock()])
-        S.first_visible(self.page, S.STUDIO_HEADING, description="Studio heading")
-        self.wait_for_canvas_non_blank()
-
-        # Run 3-second calibration and apply recommendations
-        S.first_visible(self.page, S.CALIBRATE_BUTTON, description="Calibrate button").click()
-        S.first_visible(self.page, S.DIALOG, description="Calibration modal")
-        start_cal = S.any_visible(self.page, S.CALIBRATION_START_BUTTON, timeout_ms=2000)
-        if start_cal is not None:
-            start_cal.click()
-        S.first_visible(
-            self.page, S.CALIBRATION_APPLY_BUTTON, timeout_ms=8000, description="Apply calibration"
-        ).click()
-
-        # Configure Clip-per-Click + Single-Click + Chime + Arm
-        S.first_visible(self.page, S.MODE_CLIP_PER_CLICK, description="Clip-per-Click mode").click()
-        S.first_visible(self.page, S.TRIGGER_SINGLE_CLICK, description="Single-Click mode").click()
-        S.first_visible(self.page, S.CHIME_TOGGLE, description="Chime toggle").click()
-        S.first_visible(self.page, S.ARM_CLICKER_TOGGLE, description="Arm clicker").click()
-
-        # Record two sequential clips: clip-001 and clip-002
-        for clip_num in (1, 2):
-            S.first_visible(self.page, S.START_RECORDING_BUTTON, description="Start Recording").click()
-            S.first_visible(self.page, S.REC_HUD_BADGE, timeout_ms=4000, description="REC HUD badge")
-            timer = S.first_visible(self.page, S.REC_TIMER_TEXT, timeout_ms=4000, description="REC timer")
-            t0 = timer.inner_text()
-            time.sleep(1.25)
-            t1 = timer.inner_text()
-            self.assertNotEqual(t0, t1, f"Expected REC timer to advance during clip {clip_num}")
-
-            S.first_visible(self.page, S.STOP_RECORDING_BUTTON, description="Stop Recording").click()
-            expected_re = re.compile(rf"clip-00{clip_num}\.(mp4|webm)", re.I)
-            expect(self.page.get_by_text(expected_re).first).to_be_visible(timeout=8000)
-
-        # Verify Screen Wake Lock was acquired during the session
-        wake_events = self.page.evaluate("() => window.__e2eWakeLockLog || []")
-        self.assertTrue(
-            any(e.get("event") == "request" for e in wake_events),
-            f"Expected Screen Wake Lock acquisition during lecture session, got: {wake_events}",
-        )
-        self.assertNoUncaughtPageErrors()
-
-    def test_t4_continuous_lecture_clickcut_workflow(self) -> None:
-        """Scenario 2: Continuous 720p30 lecture with 3 markers + ClickCut v1 export."""
-        self.open_studio()
-        canvas = S.first_visible(self.page, S.COMPOSITOR_CANVAS, description="PiP compositor canvas")
-        self.wait_for_canvas_non_blank(canvas)
-
-        S.first_visible(self.page, S.RESOLUTION_720P, description="720p30 resolution").click()
-        self.wait_for_canvas_dimensions(1280, 720, canvas=canvas, timeout_ms=5000)
-        S.first_visible(self.page, S.MODE_CONTINUOUS, description="Continuous mode").click()
-        S.first_visible(self.page, S.START_RECORDING_BUTTON, description="Start Recording").click()
-        S.first_visible(self.page, S.REC_HUD_BADGE, timeout_ms=4000, description="REC HUD badge")
-
-        add_marker = S.first_visible(self.page, S.ADD_MARKER_BUTTON, description="Add Marker button")
-        for _ in range(3):
-            time.sleep(0.6)
-            add_marker.click()
-        time.sleep(0.5)
-
-        S.first_visible(self.page, S.STOP_RECORDING_BUTTON, description="Stop Recording").click()
-        export_btn = S.first_visible(
-            self.page, S.EXPORT_CLICKCUT_JSON_BUTTON, timeout_ms=8000, description="Export ClickCut JSON"
-        )
-        with self.page.expect_download(timeout=8000) as dl_info:
-            export_btn.click()
-
-        dl_path = Path(self.temp_dir.name) / dl_info.value.suggested_filename
-        dl_info.value.save_as(str(dl_path))
-        parsed, errors = parse_and_validate_clickcut_json(dl_path.read_text(encoding="utf-8"), min_markers=3)
-        self.assertEqual(errors, [], f"Continuous lecture .clickcut.json errors: {errors}")
-        assert parsed is not None
-        self.assertGreater(parsed["takes"][0]["fileSize"], 0)
-        self.assertEqual(parsed["settings"]["segmentRule"], "alternating")
-        self.assertNoUncaughtPageErrors()
-
     def test_t4_dual_camera_classroom_phone_plus_studio(self) -> None:
-        """Scenario 3: Dual-camera pairing via the QR connect link, presets, phone audio mix, live tally."""
+        """Scenario 1: Dual-camera pairing via the QR connect link, presets, phone audio mix, live tally."""
         self.open_studio()
         self.wait_for_canvas_non_blank()
 
@@ -165,7 +85,7 @@ class TestTier4Scenarios(ClickRecTestCase):
         self.assertNoUncaughtPageErrors()
 
     def test_t4_pwa_subpath_offline_reload_persistence(self) -> None:
-        """Scenario 4: Subpath /antigravity/clickrec/ load, SW isolation, Freeform PiP persistence."""
+        """Scenario 2: Subpath /antigravity/clickrec/ load, SW isolation, Freeform PiP persistence."""
         sentinel_path = "/antigravity/clickcut/sentinel.txt"
         sentinel_body = "clickcut-sentinel-ok"
 

@@ -1,5 +1,4 @@
 import type {
-  RecordingMode,
   ResolutionPreset,
   SavedClipRecord,
   StorageTier,
@@ -12,8 +11,6 @@ export interface ClickCutExportInfo {
 }
 
 export interface RecordingPanelProps {
-  mode: RecordingMode;
-  onModeChange: (mode: RecordingMode) => void;
   resolution: ResolutionPreset;
   onResolutionChange: (preset: ResolutionPreset) => void;
   recording: boolean;
@@ -48,8 +45,6 @@ function formatBytes(bytes: number): string {
 }
 
 export function RecordingPanel({
-  mode,
-  onModeChange,
   resolution,
   onResolutionChange,
   recording,
@@ -77,35 +72,6 @@ export function RecordingPanel({
       </h2>
 
       {recordError && <p className="text-sm text-[var(--rec-red)]">{recordError}</p>}
-
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          data-testid="mode-clip-per-click"
-          aria-pressed={mode === 'clip-per-click'}
-          onClick={() => onModeChange('clip-per-click')}
-          className={`rounded-lg px-3 py-2 text-sm font-medium ${
-            mode === 'clip-per-click'
-              ? 'bg-[var(--accent-amber)] text-black'
-              : 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-          }`}
-        >
-          Clip-per-Click
-        </button>
-        <button
-          type="button"
-          data-testid="mode-continuous"
-          aria-pressed={mode === 'continuous'}
-          onClick={() => onModeChange('continuous')}
-          className={`rounded-lg px-3 py-2 text-sm font-medium ${
-            mode === 'continuous'
-              ? 'bg-[var(--accent-amber)] text-black'
-              : 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-          }`}
-        >
-          Continuous
-        </button>
-      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">Resolution:</span>
@@ -220,17 +186,15 @@ export function RecordingPanel({
             Paused
           </span>
         )}
-        {mode === 'continuous' && (
-          <button
-            type="button"
-            data-testid="add-marker-btn"
-            onClick={onAddMarker}
-            className="rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium"
-          >
-            Add Marker
-          </button>
-        )}
-        {mode === 'continuous' && recording && (
+        <button
+          type="button"
+          data-testid="add-marker-btn"
+          onClick={onAddMarker}
+          className="rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium"
+        >
+          Add Marker
+        </button>
+        {recording && (
           <span className="text-sm text-[var(--text-secondary)]">{markerCount} marked</span>
         )}
       </div>

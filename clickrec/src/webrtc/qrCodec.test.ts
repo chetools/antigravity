@@ -444,19 +444,17 @@ describe('parsePhoneStatusPacket', () => {
     const valid = {
       type: 'status',
       recording: true,
-      armed: true,
-      mode: 'clip-per-click',
       elapsedMs: 12345,
       clipNumber: 3,
-      markerCount: 0,
-      timestamp: 1730000000000,
+        timestamp: 1730000000000,
     } as const;
 
     expect(parsePhoneStatusPacket(valid)).toEqual(valid);
     expect(parsePhoneStatusPacket(JSON.stringify(valid))).toEqual(valid);
     expect(parsePhoneStatusPacket('{bad json')).toBeNull();
     expect(parsePhoneStatusPacket({ ...valid, type: 'other' })).toBeNull();
-    expect(parsePhoneStatusPacket({ ...valid, mode: 'unknown' })).toBeNull();
+    // Packets carrying legacy extra fields are tolerated and normalized.
+    expect(parsePhoneStatusPacket({ ...valid, mode: 'unknown', armed: true, markerCount: 2 })).toEqual(valid);
     expect(parsePhoneStatusPacket({ ...valid, elapsedMs: Number.NaN })).toBeNull();
   });
 });

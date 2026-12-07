@@ -24,7 +24,7 @@ import {
   MasterTimeline,
   takeTimeToMasterTime,
 } from '../core/timeline';
-import { ProjectSettings, Take } from '../types/project';
+import { Take } from '../types/project';
 import { WebCodecsPreviewBackend } from './WebCodecsPreviewBackend';
 
 export type PreviewScope = 'sequence' | 'take';
@@ -41,7 +41,6 @@ interface PreviewStageProps {
   takes: Take[];
   activeTake: Take | null;
   trimApplied: boolean;
-  settings: ProjectSettings;
   masterTimeline: MasterTimeline;
   currentTime: number;
   onTimeUpdate: (timeSec: number) => void;
@@ -54,7 +53,6 @@ export const PreviewStage = forwardRef<PreviewStageHandle, PreviewStageProps>(
       takes,
       activeTake,
       trimApplied,
-      settings,
       masterTimeline,
       currentTime,
       onTimeUpdate,
@@ -80,8 +78,8 @@ export const PreviewStage = forwardRef<PreviewStageHandle, PreviewStageProps>(
 
     const keptIntervals = useMemo(() => {
       if (!activeTake) return [];
-      return computeKeptIntervals(activeTake, settings);
-    }, [activeTake, settings]);
+      return computeKeptIntervals(activeTake);
+    }, [activeTake]);
 
     const masterTime = useMemo(() => {
       if (!activeTake) return 0;
@@ -186,7 +184,7 @@ export const PreviewStage = forwardRef<PreviewStageHandle, PreviewStageProps>(
         for (let i = idx + 1; i < takes.length; i++) {
           const candidate = takes[i];
           const candIntervals = trimApplied
-            ? computeKeptIntervals(candidate, settings)
+            ? computeKeptIntervals(candidate)
             : [{ takeId: candidate.id, segmentId: 'full', start: 0, end: candidate.duration }];
           if (candIntervals.length > 0) {
             pendingAutoPlayRef.current = autoPlay;
@@ -197,7 +195,7 @@ export const PreviewStage = forwardRef<PreviewStageHandle, PreviewStageProps>(
         }
         return false;
       },
-      [activeTake, takes, trimApplied, settings, onSelectTake],
+      [activeTake, takes, trimApplied, onSelectTake],
     );
 
     // Load active take file into native <video> or WebCodecs fallback

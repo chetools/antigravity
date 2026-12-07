@@ -5,18 +5,11 @@ import {
   MasterSlice,
   ProjectSettings,
   Segment,
-  SegmentRule,
   SortMode,
   Take,
 } from '../types/project';
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
-  segmentRule: 'bookends',
-  paddingMode: 'symmetric-all',
-  globalClickPaddingSec: 0.25,
-  preClickPaddingSec: 0.25,
-  postClickPaddingSec: 0.25,
-  defaultHpfCutoffHz: 5000,
   defaultAudioTrackIndex: 0,
 };
 
@@ -83,7 +76,7 @@ export function normalizeMarkers(markers: Marker[], duration: number): Marker[] 
   if (duration <= 0) return [];
   const sorted = [...markers]
     .map((m) => ({
-      ...m,
+      id: m.id,
       time: Math.max(0.02, Math.min(Math.max(0.02, duration - 0.02), m.time)),
     }))
     .sort((a, b) => a.time - b.time);
@@ -92,10 +85,6 @@ export function normalizeMarkers(markers: Marker[], duration: number): Marker[] 
   for (const m of sorted) {
     const prev = deduped[deduped.length - 1];
     if (prev && Math.abs(m.time - prev.time) < 0.015) {
-      // Prefer manual marker if collision
-      if (m.source === 'manual' && prev.source !== 'manual') {
-        deduped[deduped.length - 1] = m;
-      }
       continue;
     }
     deduped.push(m);
@@ -103,10 +92,17 @@ export function normalizeMarkers(markers: Marker[], duration: number): Marker[] 
   return deduped;
 }
 
+/**
+ * Derives segments from manual markers. Each marker is a segment boundary:
+ * the regions before the first marker and after the last marker are excluded
+ * bookends, and every region between two markers is kept. With no markers the
+ * whole take is one kept segment; with one marker the region after it is kept.
+ * Segment keep/cut choices the user made explicitly (userOverride, set by
+ * TOGGLE_SEGMENT) are carried over when preserveOverrides is set.
+ */
 export function buildSegmentsFromMarkers(
   duration: number,
   markers: Marker[],
-  rule: SegmentRule,
   prevSegments?: Segment[],
   preserveOverrides = true,
 ): Segment[] {
@@ -128,7 +124,7 @@ export function buildSegmentsFromMarkers(
       start: 0,
       end: m0,
       role: 'bookend-start',
-      excluded: rule !== 'manual_only',
+      excluded: true,
     });
     raw.push({
       start: m0,
@@ -141,27 +137,21 @@ export function buildSegmentsFromMarkers(
       start: 0,
       end: sorted[0].time,
       role: 'bookend-start',
-      excluded: rule !== 'manual_only',
+      excluded: true,
     });
     for (let i = 0; i < sorted.length - 1; i++) {
-      const start = sorted[i].time;
-      const end = sorted[i + 1].time;
-      let excluded = false;
-      if (rule === 'alternating') {
-        excluded = i % 2 === 1;
-      }
       raw.push({
-        start,
-        end,
+        start: sorted[i].time,
+        end: sorted[i + 1].time,
         role: 'middle',
-        excluded,
+        excluded: false,
       });
     }
     raw.push({
       start: sorted[sorted.length - 1].time,
       end: duration,
       role: 'bookend-end',
-      excluded: rule !== 'manual_only',
+      excluded: true,
     });
   }
 
@@ -190,8 +180,7 @@ export function buildSegmentsFromMarkers(
 }
 
 export function computeKeptIntervals(
-  take: Pick<Take, 'id' | 'duration' | 'segments' | 'clickPaddingSec'>,
-  settings: ProjectSettings,
+  take: Pick<Take, 'id' | 'duration' | 'segments'>,
 ): KeptInterval[] {
   const { duration, segments } = take;
   if (duration <= 0) return [];
@@ -206,41 +195,16 @@ export function computeKeptIntervals(
     ];
   }
 
-  const symPad = Math.max(0, take.clickPaddingSec);
-  const prePad = Math.max(0, settings.preClickPaddingSec);
-  const postPad = Math.max(0, settings.postClickPaddingSec);
   const intervals: KeptInterval[] = [];
 
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
+  for (const seg of segments) {
     if (seg.excluded) continue;
-
-    const prevSeg = i > 0 ? segments[i - 1] : null;
-    const nextSeg = i < segments.length - 1 ? segments[i + 1] : null;
-    const hasLeftMarker = prevSeg !== null;
-    const hasRightMarker = nextSeg !== null;
-
-    let leftShave = 0;
-    let rightShave = 0;
-
-    if (settings.paddingMode === 'symmetric-all') {
-      leftShave = hasLeftMarker ? symPad : 0;
-      rightShave = hasRightMarker ? symPad : 0;
-    } else if (settings.paddingMode === 'edge-only') {
-      leftShave = hasLeftMarker && prevSeg.excluded ? symPad : 0;
-      rightShave = hasRightMarker && nextSeg.excluded ? symPad : 0;
-    } else {
-      // asymmetric: shave postClickPaddingSec after marker, preClickPaddingSec before marker
-      leftShave = hasLeftMarker ? postPad : 0;
-      rightShave = hasRightMarker ? prePad : 0;
-    }
-
-    const start = Math.max(0, seg.start + leftShave);
-    const end = Math.min(duration, seg.end - rightShave);
-    if (end - start < 0.05) continue;
+    const start = Math.max(0, seg.start);
+    const end = Math.min(duration, seg.end);
+    if (end - start <= 0) continue;
 
     const prevKept = intervals[intervals.length - 1];
-    // Merge adjacent unpadded segments (e.g. edge-only interior click between two kept segments)
+    // Merge adjacent kept segments (boundaries between two kept segments vanish)
     if (prevKept && Math.abs(prevKept.end - start) < 0.002) {
       prevKept.end = end;
     } else {
@@ -266,7 +230,6 @@ export interface MasterTimeline {
 export function buildMasterTimeline(
   takes: Take[],
   trimApplied: boolean,
-  settings: ProjectSettings,
 ): MasterTimeline {
   const slices: MasterSlice[] = [];
   let cursor = 0;
@@ -276,7 +239,7 @@ export function buildMasterTimeline(
   for (const take of takes) {
     if (take.duration <= 0) continue;
     rawDuration += take.duration;
-    const kept = computeKeptIntervals(take, settings);
+    const kept = computeKeptIntervals(take);
     for (const k of kept) {
       keptDuration += k.end - k.start;
     }

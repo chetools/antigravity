@@ -189,7 +189,7 @@ FREEFORM_PIP_TOGGLE: list[tuple[str, CandidateFactory]] = [
 
 
 # ---------------------------------------------------------------------------
-# B1–B5: Audio Clicker, Calibration, Meter & Trigger FSM
+# Audio: Microphone & Phone Mix
 # ---------------------------------------------------------------------------
 
 MIC_SELECT: list[tuple[str, CandidateFactory]] = [
@@ -206,76 +206,25 @@ PHONE_AUDIO_MIX_TOGGLE: list[tuple[str, CandidateFactory]] = [
     ("testid=phone-audio-mix-toggle", lambda p: p.get_by_test_id("phone-audio-mix-toggle")),
 ]
 
-CALIBRATE_BUTTON: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/calibrat/i)", lambda p: p.get_by_role("button", name=re.compile(r"calibrat", re.I))),
-    ("testid=calibrate-btn", lambda p: p.get_by_test_id("calibrate-btn")),
-]
 
 DIALOG: list[tuple[str, CandidateFactory]] = [
     ("role=dialog", lambda p: p.get_by_role("dialog")),
     ("locator(dialog[open])", lambda p: p.locator("dialog[open]")),
 ]
 
-CALIBRATION_START_BUTTON: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/start.*calibrat|begin|capture|record.*3|start/i)", lambda p: p.get_by_role("dialog").get_by_role("button", name=re.compile(r"start|begin|capture|3\s*s", re.I))),
-    ("testid=calibration-start-btn", lambda p: p.get_by_test_id("calibration-start-btn")),
-]
 
-CALIBRATION_APPLY_BUTTON: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/apply/i)", lambda p: p.get_by_role("dialog").get_by_role("button", name=re.compile(r"apply", re.I))),
-    ("testid=calibration-apply-btn", lambda p: p.get_by_test_id("calibration-apply-btn")),
-]
 
-CALIBRATION_RETRY_BUTTON: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/retry|again|re-?calibrat/i)", lambda p: p.get_by_role("dialog").get_by_role("button", name=re.compile(r"retry|again|re-?calibrat", re.I))),
-    ("testid=calibration-retry-btn", lambda p: p.get_by_test_id("calibration-retry-btn")),
-]
 
-CALIBRATION_CANCEL_BUTTON: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/cancel|close|dismiss/i)", lambda p: p.get_by_role("dialog").get_by_role("button", name=re.compile(r"cancel|close|dismiss", re.I))),
-    ("testid=calibration-cancel-btn", lambda p: p.get_by_test_id("calibration-cancel-btn")),
-]
 
-HPF_LEVEL_METER: list[tuple[str, CandidateFactory]] = [
-    ("role=meter(/hpf|clicker|level/i)", lambda p: p.get_by_role("meter", name=re.compile(r"hpf|clicker|level", re.I))),
-    ("role=progressbar(/hpf|clicker|level/i)", lambda p: p.get_by_role("progressbar", name=re.compile(r"hpf|clicker|level", re.I))),
-    ("role=meter", lambda p: p.get_by_role("meter")),
-    ("text(/hpf.*level|crest|5\\s*khz|hpf/i)", lambda p: p.get_by_text(re.compile(r"hpf.*level|crest|5\s*khz|hpf", re.I))),
-    ("testid=hpf-meter", lambda p: p.get_by_test_id("hpf-meter")),
-]
 
-TRIGGER_SINGLE_CLICK: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/single.?click/i)", lambda p: p.get_by_role("button", name=re.compile(r"single.?click", re.I))),
-    ("role=radio(/single.?click/i)", lambda p: p.get_by_role("radio", name=re.compile(r"single.?click", re.I))),
-    ("label(/single.?click/i)", lambda p: p.get_by_label(re.compile(r"single.?click", re.I))),
-    ("testid=trigger-single", lambda p: p.get_by_test_id("trigger-single")),
-]
 
-TRIGGER_DOUBLE_CLICK: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/double.?click/i)", lambda p: p.get_by_role("button", name=re.compile(r"double.?click", re.I))),
-    ("role=radio(/double.?click/i)", lambda p: p.get_by_role("radio", name=re.compile(r"double.?click", re.I))),
-    ("label(/double.?click/i)", lambda p: p.get_by_label(re.compile(r"double.?click", re.I))),
-    ("testid=trigger-double", lambda p: p.get_by_test_id("trigger-double")),
-]
 
-ARM_CLICKER_TOGGLE: list[tuple[str, CandidateFactory]] = [
-    ("role=switch(/arm|clicker/i)", lambda p: p.get_by_role("switch", name=re.compile(r"arm|clicker", re.I))),
-    ("role=button(/^(arm|disarm|armed|arm clicker|disarm clicker)/i)", lambda p: p.get_by_role("button", name=re.compile(r"\b(arm|disarm|armed)\b", re.I))),
-    ("role=checkbox(/arm/i)", lambda p: p.get_by_role("checkbox", name=re.compile(r"\barm\b", re.I))),
-    ("testid=arm-clicker-toggle", lambda p: p.get_by_test_id("arm-clicker-toggle")),
-]
 
 
 # ---------------------------------------------------------------------------
-# C1–C5: Recording Modes, Resolution, Storage & ClickCut Export
+# Recording, Resolution, Storage & ClickCut Export
 # ---------------------------------------------------------------------------
 
-MODE_CLIP_PER_CLICK: list[tuple[str, CandidateFactory]] = [
-    ("role=button(/clip.?per.?click/i)", lambda p: p.get_by_role("button", name=re.compile(r"clip.?per.?click", re.I))),
-    ("role=radio(/clip.?per.?click/i)", lambda p: p.get_by_role("radio", name=re.compile(r"clip.?per.?click", re.I))),
-    ("label(/clip.?per.?click/i)", lambda p: p.get_by_label(re.compile(r"clip.?per.?click", re.I))),
-    ("testid=mode-clip-per-click", lambda p: p.get_by_test_id("mode-clip-per-click")),
-]
 
 MODE_CONTINUOUS: list[tuple[str, CandidateFactory]] = [
     ("role=button(/continuous/i)", lambda p: p.get_by_role("button", name=re.compile(r"continuous", re.I))),

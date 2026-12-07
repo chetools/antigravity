@@ -403,11 +403,8 @@ function makeStatusPacket(overrides: Partial<PhoneStatusPacket> = {}): PhoneStat
   return {
     type: 'status',
     recording: true,
-    armed: true,
-    mode: 'clip-per-click',
     elapsedMs: 4200,
     clipNumber: 2,
-    markerCount: 0,
     timestamp: 1730000001000,
     ...overrides,
   };

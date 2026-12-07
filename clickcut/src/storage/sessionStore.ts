@@ -30,10 +30,7 @@ export function serializeProjectSession(state: ProjectState): SerializedProjectS
       filename: t.filename,
       fileSize: t.fileSize,
       selectedAudioTrackIndex: t.selectedAudioTrackIndex,
-      sensitivity: t.sensitivity,
-      hpfCutoffHz: t.hpfCutoffHz,
-      clickPaddingSec: t.clickPaddingSec,
-      markers: t.markers,
+      markers: t.markers.map((m) => ({ id: m.id, time: m.time })),
       segments: t.segments,
     })),
   };

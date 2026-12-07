@@ -1,5 +1,3 @@
-import type { RecordingMode } from '../types/clickrec';
-
 export function formatElapsedMmSs(elapsedMs: number): string {
   const totalSec = Math.max(0, Math.floor(elapsedMs / 1000));
   const minutes = Math.floor(totalSec / 60);
@@ -12,8 +10,6 @@ export interface ClassroomFeedbackHudProps {
   paused?: boolean;
   elapsedMs: number;
   clipNumber: number;
-  markerCount: number;
-  mode: RecordingMode;
 }
 
 /**
@@ -27,8 +23,6 @@ export function ClassroomFeedbackHud({
   paused = false,
   elapsedMs,
   clipNumber,
-  markerCount,
-  mode,
 }: ClassroomFeedbackHudProps) {
   if (!recording) return null;
 
@@ -50,9 +44,7 @@ export function ClassroomFeedbackHud({
             {formatElapsedMmSs(elapsedMs)}
           </span>
           <span className="text-sm font-medium text-[var(--text-secondary)]">
-            {mode === 'continuous'
-              ? `Clip ${Math.max(1, clipNumber)} · ${markerCount} markers`
-              : `Clip ${Math.max(1, clipNumber)}`}
+            {`Clip ${Math.max(1, clipNumber)}`}
           </span>
         </div>
       </div>
@@ -73,9 +65,7 @@ export function ClassroomFeedbackHud({
           {formatElapsedMmSs(elapsedMs)}
         </span>
         <span className="text-sm font-medium text-[var(--text-secondary)]">
-          {mode === 'continuous'
-            ? `Clip ${Math.max(1, clipNumber)} · ${markerCount} markers`
-            : `Clip ${Math.max(1, clipNumber)}`}
+          {`Clip ${Math.max(1, clipNumber)}`}
         </span>
       </div>
     </div>

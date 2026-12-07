@@ -1,8 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  WorkletInboundMessage,
-  WorkletOutboundMessage,
-} from '../dsp/clickerWorklet';
 import { AudioEngine } from './audioEngine';
 
 interface Deferred<T> {
@@ -194,22 +190,8 @@ class FakeMediaStreamDestinationNode extends FakeAudioNode {
   }
 }
 
-class FakeMessagePort {
-  onmessage: ((event: MessageEvent<WorkletOutboundMessage>) => void) | null = null;
-  readonly posted: WorkletInboundMessage[] = [];
-
-  postMessage(message: WorkletInboundMessage): void {
-    this.posted.push(message);
-  }
-
-  emitToEngine(data: WorkletOutboundMessage): void {
-    this.onmessage?.({ data } as MessageEvent<WorkletOutboundMessage>);
-  }
-}
-
 interface AudioTestHarness {
   contexts: FakeAudioContext[];
-  workletNodes: FakeAudioWorkletNode[];
   getUserMediaCalls: MediaStreamConstraints[];
   onAddModule: (ctx: FakeAudioContext, url: string) => Promise<void>;
   onGetUserMedia: (constraints: MediaStreamConstraints) => Promise<FakeMediaStream>;
@@ -224,25 +206,6 @@ interface AudioTestHarness {
 }
 
 let activeHarness: AudioTestHarness;
-
-class FakeAudioWorkletNode extends FakeAudioNode {
-  readonly ctx: FakeAudioContext;
-  readonly processorName: string;
-  readonly options: AudioWorkletNodeOptions | undefined;
-  readonly port = new FakeMessagePort();
-
-  constructor(
-    ctx: FakeAudioContext,
-    name: string,
-    options?: AudioWorkletNodeOptions,
-  ) {
-    super(`worklet(${name})`);
-    this.ctx = ctx;
-    this.processorName = name;
-    this.options = options;
-    activeHarness.workletNodes.push(this);
-  }
-}
 
 class FakeAudioContext {
   readonly id: number;
@@ -355,7 +318,6 @@ describe('AudioEngine', () => {
     let micCounter = 0;
     activeHarness = {
       contexts: [],
-      workletNodes: [],
       getUserMediaCalls: [],
       onAddModule: async () => {},
       onGetUserMedia: async (constraints) => {
@@ -369,7 +331,6 @@ describe('AudioEngine', () => {
     };
 
     vi.stubGlobal('AudioContext', FakeAudioContext);
-    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode);
     vi.stubGlobal('navigator', {
       mediaDevices: {
         getUserMedia: (constraints: MediaStreamConstraints) => {
@@ -386,58 +347,29 @@ describe('AudioEngine', () => {
   });
 
   describe('React 19 <StrictMode> init() -> dispose() -> init() lifecycle', () => {
-    it('completes fresh initialization when dispose() runs while first init() awaits addModule()', async () => {
-      const firstAddModule = createDeferred<void>();
-      let addModuleCount = 0;
-      activeHarness.onAddModule = () => {
-        addModuleCount++;
-        return addModuleCount === 1 ? firstAddModule.promise : Promise.resolve();
+    it('completes fresh initialization when dispose() runs while first init() awaits getUserMedia()', async () => {
+      const firstMic = createDeferred<FakeMediaStream>();
+      let gumCount = 0;
+      activeHarness.onGetUserMedia = () => {
+        gumCount++;
+        return gumCount === 1 ? firstMic.promise : Promise.resolve(makeMicStream('mic-2', 'mic-2'));
       };
-
       const engine = new AudioEngine();
-
-      // Mount #1 starts init() and pauses inside addModule()
       const init1 = engine.init('mic-1');
       await flushMicrotasks();
       expect(activeHarness.contexts).toHaveLength(1);
-
-      // StrictMode cleanup #1 disposes synchronously mid-init
       await engine.dispose();
-
-      // StrictMode mount #2 calls init() before mount #1's addModule finishes
       const init2 = engine.init('mic-2');
       await flushMicrotasks();
-
-      // Release mount #1's addModule
-      firstAddModule.resolve();
+      firstMic.resolve(makeMicStream('mic-1', 'mic-1'));
       await Promise.all([init1, init2]);
-
       expect(activeHarness.contexts).toHaveLength(2);
       const [ctx1, ctx2] = activeHarness.contexts;
       expect(ctx1.state).toBe('closed');
       expect(ctx2.state).toBe('running');
-
-      // Engine MUST be fully initialized with live recording track and calibration
       const recTrack = engine.getRecordingAudioTrack();
       expect(recTrack).not.toBeNull();
       expect(recTrack).toBe(ctx2.destinations[0].stream.getAudioTracks()[0]);
-
-      const calPromise = engine.captureCalibrationPcm(500);
-      const worklet2 = activeHarness.workletNodes[0];
-      const startMsg = worklet2.port.posted.find((m) => m.type === 'start-calibration');
-      expect(startMsg).toBeDefined();
-      if (startMsg && startMsg.type === 'start-calibration') {
-        const expectedPcm = new Float32Array([0.1, -0.2, 0.3]);
-        worklet2.port.emitToEngine({
-          type: 'calibration-data',
-          requestId: startMsg.requestId,
-          pcm: expectedPcm,
-          sampleRate: 48000,
-        });
-        const captured = await calPromise;
-        expect(captured.pcm).toBe(expectedPcm);
-      }
-
       await engine.dispose();
     });
 
@@ -454,7 +386,7 @@ describe('AudioEngine', () => {
 
       const engine = new AudioEngine();
 
-      // Mount #1 completes addModule(), assigns this.ctx, and pauses in getUserMedia()
+      // Mount #1 assigns this.ctx and pauses in getUserMedia()
       const init1 = engine.init('mic-1');
       await flushMicrotasks();
       expect(activeHarness.contexts).toHaveLength(1);
@@ -574,8 +506,7 @@ describe('AudioEngine', () => {
       await initPromise;
 
       const ctx = activeHarness.contexts[0];
-      const worklet = activeHarness.workletNodes[0];
-      const phoneRecGain = ctx.gainNodes[2]; // [silentGain, micRecGain, phoneRecGain]
+      const phoneRecGain = ctx.gainNodes[1]; // [micRecGain, phoneRecGain]
       const recDest = ctx.destinations[0];
 
       // Phone stream MUST have created ONLY ONE MediaStreamAudioSourceNode (no +6 dB duplicate)
@@ -583,9 +514,8 @@ describe('AudioEngine', () => {
       expect(phoneSources).toHaveLength(1);
       const phoneSource = phoneSources[0];
 
-      // Phone source connects ONLY to phoneRecGain -> recDest (NEVER worklet or destination)
+      // Phone source connects ONLY to phoneRecGain -> recDest (NEVER destination)
       expect(Array.from(phoneSource.connections)).toEqual([phoneRecGain]);
-      expect(phoneSource.connections.has(worklet)).toBe(false);
       expect(phoneSource.connections.has(ctx.destination)).toBe(false);
       expect(phoneRecGain.gain.value).toBe(1);
       expect(Array.from(phoneRecGain.connections)).toEqual([ctx.analysers[0]]);
@@ -625,7 +555,7 @@ describe('AudioEngine', () => {
       const audioPhoneStream = new FakeMediaStream([phoneTrack], 'phone-audio-2');
       engine.setPhoneAudioStream(audioPhoneStream as unknown as MediaStream);
 
-      const phoneRecGain = ctx.gainNodes[2];
+      const phoneRecGain = ctx.gainNodes[1];
       expect(phoneRecGain.gain.value).toBe(0);
       engine.setPhoneAudioMixEnabled(true);
       expect(phoneRecGain.gain.value).toBe(1);
@@ -683,21 +613,13 @@ describe('AudioEngine', () => {
       expect(micB.getAudioTracks()[0].stopped).toBe(false);
 
       const ctx = activeHarness.contexts[0];
-      const worklet = activeHarness.workletNodes[0];
-      const micRecGain = ctx.gainNodes[1];
+      const micRecGain = ctx.gainNodes[0];
 
-      // micB is actively connected to worklet & micRecGain, micA disconnected
+      // micB is actively connected to micRecGain, micA disconnected
       const sourceA = ctx.sources.find((s) => s.mediaStream === micA)!;
       const sourceB = ctx.sources.find((s) => s.mediaStream === micB)!;
       expect(sourceA.connections.size).toBe(0);
-      expect(Array.from(sourceB.connections)).toEqual([worklet, micRecGain]);
-
-      // Switch mute gate (150 ms) posted to worklet
-      expect(
-        worklet.port.posted.some(
-          (m) => m.type === 'mute' && Math.abs(m.durationSec - 0.15) < 1e-6,
-        ),
-      ).toBe(true);
+      expect(Array.from(sourceB.connections)).toEqual([micRecGain]);
 
       await engine.dispose();
     });
@@ -744,7 +666,7 @@ describe('AudioEngine', () => {
       const ctx = activeHarness.contexts[0];
       expect(ctx.sources.filter((s) => s.mediaStream === micAStream)).toHaveLength(0);
       const sourceB = ctx.sources.find((s) => s.mediaStream === micBStream)!;
-      expect(sourceB.connections.size).toBe(2);
+      expect(sourceB.connections.size).toBe(1);
 
       await engine.dispose();
     });
@@ -795,144 +717,12 @@ describe('AudioEngine', () => {
     });
   });
 
-  describe('captureCalibrationPcm() requestId correlation', () => {
-    it('ignores stale calibration-data from a superseded capture and resolves only matching requestId', async () => {
-      const engine = new AudioEngine();
-      await engine.init('mic-1');
-      const worklet = activeHarness.workletNodes[0];
-
-      // Start Calibration #1
-      const cal1 = engine.captureCalibrationPcm(1000);
-      const start1 = worklet.port.posted.find((m) => m.type === 'start-calibration');
-      expect(start1).toBeDefined();
-      const reqId1 = start1 && start1.type === 'start-calibration' ? start1.requestId : -1;
-      expect(reqId1).toBeGreaterThan(0);
-
-      // Start Calibration #2 before Calibration #1 completes
-      const cal2 = engine.captureCalibrationPcm(1000);
-      await expect(cal1).rejects.toThrow(/superseded/i);
-
-      const startMessages = worklet.port.posted.filter(
-        (m): m is Extract<WorkletInboundMessage, { type: 'start-calibration' }> =>
-          m.type === 'start-calibration',
-      );
-      expect(startMessages).toHaveLength(2);
-      const reqId2 = startMessages[1].requestId;
-      expect(reqId2).toBeGreaterThan(reqId1);
-
-      // Stale calibration-data from #1 arrives on port -> MUST be ignored!
-      let cal2Settled = false;
-      void cal2.then(() => {
-        cal2Settled = true;
-      });
-
-      const stalePcm = new Float32Array([9, 9, 9]);
-      worklet.port.emitToEngine({
-        type: 'calibration-data',
-        requestId: reqId1,
-        pcm: stalePcm,
-        sampleRate: 48000,
-      });
-      await flushMicrotasks();
-      expect(cal2Settled).toBe(false);
-
-      // Matching calibration-data from #2 arrives -> resolves Calibration #2 with fresh PCM
-      const freshPcm = new Float32Array([0.25, -0.5, 0.75]);
-      worklet.port.emitToEngine({
-        type: 'calibration-data',
-        requestId: reqId2,
-        pcm: freshPcm,
-        sampleRate: 48000,
-      });
-
-      const result = await cal2;
-      expect(result.pcm).toBe(freshPcm);
-      expect(result.sampleRate).toBe(48000);
-
-      await engine.dispose();
-    });
-
-    it('verifies ClickerProcessor in clickerWorklet.ts echoes requestId and clears state on cancel-calibration', async () => {
-      type WorkletProcessorCtor = new (options?: AudioWorkletNodeOptions) => {
-        readonly port: {
-          onmessage: ((event: MessageEvent<WorkletInboundMessage>) => void) | null;
-          postMessage: (msg: WorkletOutboundMessage, transfer?: Transferable[]) => void;
-        };
-        process(
-          inputs: Float32Array[][],
-          outputs: Float32Array[][],
-          parameters: Record<string, Float32Array>,
-        ): boolean;
-      };
-
-      const registered = new Map<string, WorkletProcessorCtor>();
-      const outbound: WorkletOutboundMessage[] = [];
-
-      class BaseWorkletProcessor {
-        readonly port = {
-          onmessage: null as ((event: MessageEvent<WorkletInboundMessage>) => void) | null,
-          postMessage: (msg: WorkletOutboundMessage) => {
-            outbound.push(msg);
-          },
-        };
-      }
-
-      vi.stubGlobal('AudioWorkletProcessor', BaseWorkletProcessor);
-      vi.stubGlobal('registerProcessor', (name: string, ctor: WorkletProcessorCtor) => {
-        registered.set(name, ctor);
-      });
-      vi.stubGlobal('sampleRate', 48000);
-      vi.stubGlobal('currentTime', 0);
-
-      // Re-import clickerWorklet so registerProcessor executes in this test's global scope
-      vi.resetModules();
-      await import('../dsp/clickerWorklet');
-
-      const ProcessorCtor = registered.get('clicker-processor');
-      expect(ProcessorCtor).toBeDefined();
-      const processor = new ProcessorCtor!({ processorOptions: {} });
-
-      // Start calibration requestId=11 (clamped min 250 ms = 12000 samples at 48 kHz), then cancel partway
-      processor.port.onmessage?.({
-        data: { type: 'start-calibration', durationMs: 250, requestId: 11 },
-      } as MessageEvent<WorkletInboundMessage>);
-
-      const quantum = new Float32Array(128).fill(0.125);
-      for (let i = 0; i < 10; i++) {
-        processor.process([[quantum]], [], {});
-      }
-      processor.port.onmessage?.({
-        data: { type: 'cancel-calibration' },
-      } as MessageEvent<WorkletInboundMessage>);
-
-      // Start new calibration requestId=12 with distinct sample value 0.5
-      processor.port.onmessage?.({
-        data: { type: 'start-calibration', durationMs: 250, requestId: 12 },
-      } as MessageEvent<WorkletInboundMessage>);
-
-      const freshQuantum = new Float32Array(128).fill(0.5);
-      for (let i = 0; i < 100; i++) {
-        processor.process([[freshQuantum]], [], {});
-      }
-
-      const calMessages = outbound.filter(
-        (m): m is Extract<WorkletOutboundMessage, { type: 'calibration-data' }> =>
-          m.type === 'calibration-data',
-      );
-      expect(calMessages).toHaveLength(1);
-      expect(calMessages[0].requestId).toBe(12);
-      expect(calMessages[0].sampleRate).toBe(48000);
-      expect(calMessages[0].pcm.length).toBe(12000);
-      expect(calMessages[0].pcm[0]).toBeCloseTo(0.5, 6);
-    });
-  });
-
   describe('Strict audio routing invariants, chime isolation, and error resilience', () => {
-    it('enforces AEC/NS/AGC disabled, explicit mono worklet, zero speaker mic leak, and chime routed strictly to destination', async () => {
+    it('enforces AEC/NS/AGC disabled, zero speaker mic leak, and chime routed strictly to destination', async () => {
       const engine = new AudioEngine();
       await engine.init();
 
-      // 1) Mic constraints disable browser DSP that would crush clicker transients
+      // 1) Mic constraints disable browser DSP
       expect(activeHarness.getUserMediaCalls).toHaveLength(1);
       expect(activeHarness.getUserMediaCalls[0]).toEqual({
         audio: {
@@ -944,27 +734,13 @@ describe('AudioEngine', () => {
       });
 
       const ctx = activeHarness.contexts[0];
-      const worklet = activeHarness.workletNodes[0];
-      const [silentGain, micRecGain, phoneRecGain] = ctx.gainNodes;
+      const [micRecGain, phoneRecGain] = ctx.gainNodes;
       const recDest = ctx.destinations[0];
       const micSource = ctx.sources[0];
 
-      // 2) Explicit mono worklet node configuration
-      expect(worklet.processorName).toBe('clicker-processor');
-      expect(worklet.options).toMatchObject({
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        channelCount: 1,
-        channelCountMode: 'explicit',
-        outputChannelCount: [1],
-      });
-
-      // 3) Strict mic routing: mic -> worklet -> silentGain(0) -> destination AND mic -> micRecGain(1) -> recDest
-      expect(Array.from(micSource.connections)).toEqual([worklet, micRecGain]);
+      // 2) Strict mic routing: mic -> micRecGain(1) -> recAnalyser -> recDest (never destination)
+      expect(Array.from(micSource.connections)).toEqual([micRecGain]);
       expect(micSource.connections.has(ctx.destination)).toBe(false);
-      expect(Array.from(worklet.connections)).toEqual([silentGain]);
-      expect(silentGain.gain.value).toBe(0);
-      expect(Array.from(silentGain.connections)).toEqual([ctx.destination]);
       expect(micRecGain.gain.value).toBe(1);
       expect(Array.from(micRecGain.connections)).toEqual([ctx.analysers[0]]);
       expect(phoneRecGain.gain.value).toBe(0);
@@ -973,12 +749,10 @@ describe('AudioEngine', () => {
       expect(engine.getRecordingAnalyser()).toBe(ctx.analysers[0]);
       expect(engine.getRecordingStream()).not.toBeNull();
 
-      // 4) Chime synth for start/stop/marker routes STRICTLY to ctx.destination (NEVER recDest)
-      //    and posts 350 ms worklet mute gate immediately
+      // 3) Chime synth for start/stop/marker routes STRICTLY to ctx.destination (NEVER recDest)
       for (const kind of ['start', 'stop', 'marker'] as const) {
         const prevOscCount = ctx.oscillators.length;
         const prevGainCount = ctx.gainNodes.length;
-        const prevPostedCount = worklet.port.posted.length;
 
         engine.playChime(kind);
 
@@ -1002,98 +776,31 @@ describe('AudioEngine', () => {
         expect(osc.startedAt).toBe(ctx.currentTime);
         expect(osc.stoppedAt).toBeGreaterThan(ctx.currentTime);
 
-        // Immediate 350 ms mute gate posted to worklet
-        const postedMute = worklet.port.posted[prevPostedCount];
-        expect(postedMute).toEqual({ type: 'mute', durationSec: 0.35 });
-
         // Nodes disconnect cleanly on onended
         osc.triggerEnded();
         expect(osc.connections.size).toBe(0);
         expect(chimeGain.connections.size).toBe(0);
       }
 
-      // 5) Listeners and detector config forwarding
-      const clicks: number[] = [];
-      const telemetryPeaks: number[] = [];
-      const unsubClick = engine.onClick((d) => clicks.push(d.timeSec));
-      const unsubTel = engine.onTelemetry((t) => telemetryPeaks.push(t.peak));
-
-      worklet.port.emitToEngine({
-        type: 'click',
-        detection: { timeSec: 1.5, peak: 0.8, crestFactor: 12, localRms: 0.02 },
-      });
-      worklet.port.emitToEngine({
-        type: 'telemetry',
-        telemetry: {
-          peak: 0.42,
-          crestFactor: 6,
-          threshold: 7.5,
-          noiseFloor: 0.015,
-          muted: false,
-        },
-      });
-      expect(clicks).toEqual([1.5]);
-      expect(telemetryPeaks).toEqual([0.42]);
-
-      unsubClick();
-      unsubTel();
-      worklet.port.emitToEngine({
-        type: 'click',
-        detection: { timeSec: 2.5, peak: 0.8, crestFactor: 12, localRms: 0.02 },
-      });
-      expect(clicks).toEqual([1.5]);
-
-      engine.updateDetectorConfig({ cutoffHz: 6000, sensitivity: 0.7 });
-      expect(worklet.port.posted[worklet.port.posted.length - 1]).toEqual({
-        type: 'config',
-        config: { cutoffHz: 6000, sensitivity: 0.7 },
-      });
-
       await engine.dispose();
     });
 
-    it('safely swallows rejected ctx.resume() in playChime/captureCalibrationPcm and rejected ctx.close() in dispose()', async () => {
+    it('safely swallows rejected ctx.resume() in playChime and rejected ctx.close() in dispose()', async () => {
       activeHarness.nextContextInitialState = 'suspended';
       activeHarness.resumeRejection = new Error('NotAllowedError: Autoplay blocked');
       activeHarness.closeRejection = new Error('InvalidStateError: Already closed');
-
       const engine = new AudioEngine();
       await engine.init();
-
       const ctx = activeHarness.contexts[0];
       expect(ctx.state).toBe('suspended');
-
-      // playChime() and captureCalibrationPcm() must not leak unhandled rejections from ctx.resume()
       expect(() => engine.playChime('start')).not.toThrow();
-      const calPromise = engine.captureCalibrationPcm(500);
-
-      // Flush microtasks to verify no unhandled rejection occurs
       await flushMicrotasks();
-
-      const worklet = activeHarness.workletNodes[0];
-      const startMsg = worklet.port.posted.find(
-        (m): m is Extract<WorkletInboundMessage, { type: 'start-calibration' }> =>
-          m.type === 'start-calibration',
-      );
-      expect(startMsg).toBeDefined();
-      worklet.port.emitToEngine({
-        type: 'calibration-data',
-        requestId: startMsg!.requestId,
-        pcm: new Float32Array([0.1]),
-        sampleRate: 48000,
-      });
-      await expect(calPromise).resolves.toEqual({
-        pcm: new Float32Array([0.1]),
-        sampleRate: 48000,
-      });
-
-      // dispose() must resolve cleanly even when ctx.close() rejects
       await expect(engine.dispose()).resolves.toBeUndefined();
       expect(ctx.closeCalls).toBe(1);
     });
   });
 
-  describe('Iteration 3 adversarial regression fixes (suspended micSwitchSeq, teardown calibration, external close, track leaks)', () => {
+  describe('Iteration 3 adversarial regression fixes (suspended micSwitchSeq, external close, track leaks)', () => {
     it('preserves micSwitchSeq ordering on suspended AudioContext for back-to-back setMicDevice() calls (sync and async resume)', async () => {
       // 1) Sync state-flip in ctx.resume()
       activeHarness.nextContextInitialState = 'suspended';
@@ -1265,56 +972,6 @@ describe('AudioEngine', () => {
       expect(activeHarness.getUserMediaCalls).toHaveLength(1);
     });
 
-    it('rejects captureCalibrationPcm() mid-init and cancels pending calibration & timer inside teardownGraph() without touching a new worklet', async () => {
-      vi.useFakeTimers();
-
-      const gumDeferred = createDeferred<FakeMediaStream>();
-      const mic1 = makeMicStream('mic-1', 'mic-1');
-      const mic2 = makeMicStream('mic-2', 'mic-2');
-      let gumCount = 0;
-
-      activeHarness.onGetUserMedia = () => {
-        gumCount++;
-        if (gumCount === 1) return gumDeferred.promise;
-        return Promise.resolve(mic2);
-      };
-
-      const engine = new AudioEngine();
-      const init1 = engine.init('mic-1');
-      await flushMicrotasks();
-
-      // 1) captureCalibrationPcm() MUST reject while init() is still mid-getUserMedia()
-      await expect(engine.captureCalibrationPcm(3000)).rejects.toThrow(
-        /must be initialized/i,
-      );
-
-      // Complete init1 cleanly
-      gumDeferred.resolve(mic1);
-      await init1;
-
-      // 2) Start calibration on live graph, then trigger external ctx.state = 'closed' + re-init()
-      //    so runInit() invokes teardownGraph() while calibration & its timer are pending.
-      const cal1 = engine.captureCalibrationPcm(3000);
-      let cal1Error: Error | null = null;
-      const cal1Handled = cal1.catch((err: Error) => {
-        cal1Error = err;
-      });
-
-      activeHarness.contexts[0].state = 'closed';
-      await engine.init('mic-2');
-      await cal1Handled;
-
-      expect(cal1Error).not.toBeNull();
-      expect(cal1Error!.message).toMatch(/torn down/i);
-
-      // Advancing timers past original 5500 ms deadline MUST NOT send cancel-calibration to new worklet
-      const newWorklet = activeHarness.workletNodes[1];
-      vi.advanceTimersByTime(6000);
-      expect(newWorklet.port.posted).toEqual([]);
-
-      await engine.dispose();
-    });
-
     it('recovers cleanly from external ctx.state === "closed" by tearing down stale graph and reconnecting phoneStream on ctx2', async () => {
       const mic1 = makeMicStream('mic-1', 'mic-1');
       const mic2 = makeMicStream('mic-2', 'mic-2');
@@ -1332,7 +989,6 @@ describe('AudioEngine', () => {
       engine.setPhoneAudioStream(phoneStream as unknown as MediaStream);
 
       const ctx1 = activeHarness.contexts[0];
-      const worklet1 = activeHarness.workletNodes[0];
       expect(ctx1.sources.filter((s) => s.mediaStream === phoneStream)).toHaveLength(1);
 
       // Simulate external OS closure without calling dispose()
@@ -1341,12 +997,11 @@ describe('AudioEngine', () => {
 
       // Stale ctx1 resources cleaned up
       expect(mic1.getAudioTracks()[0].stopped).toBe(true);
-      expect(worklet1.port.onmessage).toBeNull();
       expect(phoneTrack.stopped).toBe(false);
 
       // Fresh ctx2 MUST have phoneStream reconnected ONCE to phoneRecGain -> recDest
       const ctx2 = activeHarness.contexts[1];
-      const phoneRecGain2 = ctx2.gainNodes[2];
+      const phoneRecGain2 = ctx2.gainNodes[1];
       const recDest2 = ctx2.destinations[0];
       const phoneSources2 = ctx2.sources.filter((s) => s.mediaStream === phoneStream);
       expect(phoneSources2).toHaveLength(1);
@@ -1376,8 +1031,7 @@ describe('AudioEngine', () => {
       await engine.init('mic-good');
 
       const ctx = activeHarness.contexts[0];
-      const worklet = activeHarness.workletNodes[0];
-      const micRecGain = ctx.gainNodes[1];
+      const micRecGain = ctx.gainNodes[0];
       const goodSource = ctx.sources.find((s) => s.mediaStream === micGood)!;
 
       // 1) createMediaStreamSource() throws -> micBadSource tracks stopped, micGood still live
@@ -1395,9 +1049,9 @@ describe('AudioEngine', () => {
       );
       expect(micBadSource.getAudioTracks()[0].stopped).toBe(true);
       expect(micGood.getAudioTracks()[0].stopped).toBe(false);
-      expect(Array.from(goodSource.connections)).toEqual([worklet, micRecGain]);
+      expect(Array.from(goodSource.connections)).toEqual([micRecGain]);
 
-      // 2) Second connect() throws after first connect(worklet) succeeded ->
+      // 2) connect() throws ->
       //    partial newSource disconnected, micBadConnect tracks stopped, micGood still live
       let badConnectSource: FakeMediaStreamSourceNode | null = null;
       activeHarness.onCreateMediaStreamSource = (_c, stream) => {
@@ -1408,7 +1062,7 @@ describe('AudioEngine', () => {
           let calls = 0;
           src.connect = (dest: FakeAudioNode) => {
             calls++;
-            if (calls === 2) {
+            if (calls === 1) {
               throw new Error('InvalidAccessError: connect failed');
             }
             return origConnect(dest);
@@ -1425,7 +1079,7 @@ describe('AudioEngine', () => {
       expect(badConnectSource!.connections.size).toBe(0);
       expect(badConnectSource!.disconnectCalls).toBeGreaterThanOrEqual(1);
       expect(micGood.getAudioTracks()[0].stopped).toBe(false);
-      expect(Array.from(goodSource.connections)).toEqual([worklet, micRecGain]);
+      expect(Array.from(goodSource.connections)).toEqual([micRecGain]);
 
       await engine.dispose();
     });

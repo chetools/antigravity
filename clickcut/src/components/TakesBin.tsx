@@ -23,19 +23,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { computeKeptIntervals, formatTimecode } from '../core/timeline';
-import {
-  CompatibilityReport,
-  ProjectSettings,
-  SortMode,
-  Take,
-} from '../types/project';
+import { CompatibilityReport, SortMode, Take } from '../types/project';
 
 interface SortableTakeRowProps {
   take: Take;
   index: number;
   isActive: boolean;
   isMismatched: boolean;
-  settings: ProjectSettings;
   onSelect: () => void;
   onRemove: () => void;
   onChangeAudioTrack: (trackIndex: number) => void;
@@ -46,7 +40,6 @@ function SortableTakeRow({
   index,
   isActive,
   isMismatched,
-  settings,
   onSelect,
   onRemove,
   onChangeAudioTrack,
@@ -66,7 +59,7 @@ function SortableTakeRow({
     opacity: isDragging ? 0.65 : 1,
   };
 
-  const keptSec = computeKeptIntervals(take, settings).reduce(
+  const keptSec = computeKeptIntervals(take).reduce(
     (sum, iv) => sum + (iv.end - iv.start),
     0,
   );
@@ -118,7 +111,7 @@ function SortableTakeRow({
               Kept <strong className="text-[#2dd4bf]">{formatTimecode(keptSec)}</strong> /{' '}
               {formatTimecode(take.duration)}
             </span>
-            <span>{take.markers.length} clicks</span>
+            <span>{take.markers.length} markers</span>
             {take.streamInfo.width > 0 && (
               <span>
                 {take.streamInfo.width}×{take.streamInfo.height} ·{' '}
@@ -141,7 +134,7 @@ function SortableTakeRow({
       {take.scanStatus === 'scanning' && (
         <div className="mt-2">
           <div className="mb-1 flex justify-between text-[11px] text-[#9aa7b8]">
-            <span>Scanning audio for clicks…</span>
+            <span>Reading take…</span>
             <span className="mono-num">{Math.round(take.scanProgress * 100)}%</span>
           </div>
           <progress
@@ -189,7 +182,6 @@ interface TakesBinProps {
   takes: Take[];
   activeTakeId: string | null;
   sortMode: SortMode;
-  settings: ProjectSettings;
   compatibility: CompatibilityReport;
   onSelectTake: (id: string) => void;
   onReorder: (activeId: string, overId: string) => void;
@@ -203,7 +195,6 @@ export function TakesBin({
   takes,
   activeTakeId,
   sortMode,
-  settings,
   compatibility,
   onSelectTake,
   onReorder,
@@ -322,7 +313,6 @@ export function TakesBin({
                     index={idx}
                     isActive={take.id === activeTakeId}
                     isMismatched={compatibility.mismatchedTakeIds.includes(take.id)}
-                    settings={settings}
                     onSelect={() => onSelectTake(take.id)}
                     onRemove={() => onRemoveTake(take.id)}
                     onChangeAudioTrack={(trackIdx) =>

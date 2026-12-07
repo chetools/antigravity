@@ -1,5 +1,5 @@
 import { computeKeptIntervals } from '../core/timeline';
-import { ProjectSettings, Take } from '../types/project';
+import { Take } from '../types/project';
 
 export interface CutlistTakeEntry {
   index: number;
@@ -14,38 +14,23 @@ export interface CutlistDocument {
   schemaVersion: 1;
   generatedAt: string;
   outputFilename: string;
-  settings: {
-    segmentRule: ProjectSettings['segmentRule'];
-    paddingMode: ProjectSettings['paddingMode'];
-    globalClickPaddingSec: number;
-    preClickPaddingSec: number;
-    postClickPaddingSec: number;
-  };
   takes: CutlistTakeEntry[];
 }
 
 export function buildCutlistDocument(
   takes: Take[],
-  settings: ProjectSettings,
   outputFilename = 'clickcut_export.mp4',
 ): CutlistDocument {
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     outputFilename,
-    settings: {
-      segmentRule: settings.segmentRule,
-      paddingMode: settings.paddingMode,
-      globalClickPaddingSec: settings.globalClickPaddingSec,
-      preClickPaddingSec: settings.preClickPaddingSec,
-      postClickPaddingSec: settings.postClickPaddingSec,
-    },
     takes: takes.map((take, index) => ({
       index,
       filename: take.filename,
       durationSec: Number(take.duration.toFixed(4)),
       audioTrackIndex: take.selectedAudioTrackIndex,
-      keptIntervals: computeKeptIntervals(take, settings).map((iv) => ({
+      keptIntervals: computeKeptIntervals(take).map((iv) => ({
         start: Number(iv.start.toFixed(4)),
         end: Number(iv.end.toFixed(4)),
       })),
@@ -328,7 +313,6 @@ export function createUncompressedZip(entries: ZipEntryInput[]): Uint8Array {
 
 export function generateScriptBundle(
   takes: Take[],
-  settings: ProjectSettings,
   outputFilename = 'clickcut_export.mp4',
 ): {
   cutlistJson: string;
@@ -336,7 +320,7 @@ export function generateScriptBundle(
   powershellScript: string;
   zipBytes: Uint8Array;
 } {
-  const cutlist = buildCutlistDocument(takes, settings, outputFilename);
+  const cutlist = buildCutlistDocument(takes, outputFilename);
   const cutlistJson = `${JSON.stringify(cutlist, null, 2)}\n`;
   const bashScript = generateMacLinuxScript(cutlist);
   const powershellScript = generateWindowsPowerShellScript(cutlist);

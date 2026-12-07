@@ -1,8 +1,8 @@
 """Tier 3 E2E Tests: Cross-feature pairwise and multi-feature combinations.
 
 Tests:
-1. Clip-per-Click + Single-Click trigger + Chime + Classroom Red Border HUD + Resolution lock.
-2. Continuous recording + 3 markers + .clickcut.json v1 schema validation (alternating segments).
+1. Manual recording + Chime + Classroom Red Border HUD + Resolution lock.
+2. Continuous recording + 3 manual markers + .clickcut.json v1 schema validation (alternating segments).
 3. Freeform PiP drag + Preset switching + reload persistence (clickrec:pip-layout:v1).
 4. Subpath /antigravity/clickrec/ serving with zero 404s + scoped Service Worker check.
 """
@@ -33,15 +33,11 @@ from e2e.harness import ClickRecTestCase, SUBPATH_PREFIX  # noqa: E402
 class TestTier3Combinations(ClickRecTestCase):
     """Tier 3: Cross-feature pairwise and multi-feature E2E combinations."""
 
-    def test_t3_clip_per_click_single_trigger_and_hud(self) -> None:
+    def test_t3_manual_recording_chime_and_hud(self) -> None:
         self.open_studio()
         self.wait_for_canvas_non_blank()
 
-        S.first_visible(self.page, S.MODE_CLIP_PER_CLICK, description="Clip-per-Click mode").click()
-        S.first_visible(self.page, S.TRIGGER_SINGLE_CLICK, description="Single-Click trigger").click()
         S.first_visible(self.page, S.CHIME_TOGGLE, description="Chime toggle").click()
-        S.first_visible(self.page, S.ARM_CLICKER_TOGGLE, description="Arm clicker").click()
-        S.first_visible(self.page, S.HPF_LEVEL_METER, description="Live HPF meter")
 
         # Record a clip and verify Classroom Red Border HUD + timer + resolution lock
         S.first_visible(self.page, S.START_RECORDING_BUTTON, description="Start Recording").click()
@@ -60,7 +56,6 @@ class TestTier3Combinations(ClickRecTestCase):
         self.open_studio()
         self.wait_for_canvas_non_blank()
 
-        S.first_visible(self.page, S.MODE_CONTINUOUS, description="Continuous mode").click()
         S.first_visible(self.page, S.START_RECORDING_BUTTON, description="Start Recording").click()
         S.first_visible(self.page, S.REC_HUD_BADGE, timeout_ms=4000, description="REC HUD badge")
 

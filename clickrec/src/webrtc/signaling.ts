@@ -99,10 +99,9 @@ export function parsePhoneStatusPacket(raw: unknown): PhoneStatusPacket | null {
   if (obj.type !== 'status') {
     return null;
   }
-  if (typeof obj.recording !== 'boolean' || typeof obj.armed !== 'boolean') {
-    return null;
-  }
-  if (obj.mode !== 'clip-per-click' && obj.mode !== 'continuous') {
+  // Tolerate packets from older builds that still carry extra fields;
+  // only the fields below are required and returned.
+  if (typeof obj.recording !== 'boolean') {
     return null;
   }
   if (
@@ -110,8 +109,6 @@ export function parsePhoneStatusPacket(raw: unknown): PhoneStatusPacket | null {
     !Number.isFinite(obj.elapsedMs) ||
     typeof obj.clipNumber !== 'number' ||
     !Number.isFinite(obj.clipNumber) ||
-    typeof obj.markerCount !== 'number' ||
-    !Number.isFinite(obj.markerCount) ||
     typeof obj.timestamp !== 'number' ||
     !Number.isFinite(obj.timestamp)
   ) {
@@ -121,11 +118,8 @@ export function parsePhoneStatusPacket(raw: unknown): PhoneStatusPacket | null {
   return {
     type: 'status',
     recording: obj.recording,
-    armed: obj.armed,
-    mode: obj.mode,
     elapsedMs: obj.elapsedMs,
     clipNumber: obj.clipNumber,
-    markerCount: obj.markerCount,
     timestamp: obj.timestamp,
   };
 }

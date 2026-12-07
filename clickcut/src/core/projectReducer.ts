@@ -1,12 +1,8 @@
-import { detectClicksFromEnvelope } from '../dsp/clickerDetector';
 import {
-  CalibrationResult,
-  ClickerEnvelope,
   Marker,
   ProjectSettings,
   ProjectState,
   Segment,
-  SegmentRule,
   SerializedProjectSession,
   SortMode,
   StreamInfo,
@@ -35,22 +31,16 @@ export type ProjectAction =
       duration: number;
       streamInfo: StreamInfo;
       waveformPeaks: Float32Array;
-      envelope: ClickerEnvelope;
       preservedMarkers?: Marker[];
       preservedSegments?: Segment[];
     }
   | { type: 'FAIL_TAKE_SCAN'; takeId: string; error: string }
-  | { type: 'START_TAKE_RESCAN'; takeId: string; hpfCutoffHz?: number; audioTrackIndex?: number }
-  | { type: 'SET_TAKE_SENSITIVITY'; takeId: string; sensitivity: number }
-  | { type: 'ADD_MARKER'; takeId: string; time: number; source?: 'auto' | 'manual' }
+  | { type: 'START_TAKE_RESCAN'; takeId: string; audioTrackIndex?: number }
+  | { type: 'ADD_MARKER'; takeId: string; time: number }
   | { type: 'MOVE_MARKER'; takeId: string; markerId: string; time: number }
   | { type: 'DELETE_MARKER'; takeId: string; markerId: string }
-  | { type: 'RESET_AUTO_MARKERS'; takeId: string }
   | { type: 'TOGGLE_SEGMENT'; takeId: string; segmentId: string }
-  | { type: 'APPLY_SEGMENT_RULE'; rule: SegmentRule; applyToAllTakes?: boolean }
-  | { type: 'UPDATE_SETTINGS'; settings: Partial<ProjectSettings>; applyPaddingToAll?: boolean }
-  | { type: 'SET_TAKE_PADDING'; takeId: string; clickPaddingSec: number }
-  | { type: 'APPLY_CALIBRATION'; takeId: string | null; calibration: CalibrationResult; applyToAll: boolean }
+  | { type: 'UPDATE_SETTINGS'; settings: Partial<ProjectSettings> }
   | { type: 'RESTORE_SESSION_METADATA'; session: SerializedProjectSession }
   | { type: 'CLEAR_PROJECT' }
   | { type: 'UNDO' }
@@ -113,13 +103,9 @@ export function createPendingTake(
       audioTracks: [],
     },
     selectedAudioTrackIndex: settings.defaultAudioTrackIndex,
-    sensitivity: 0.55,
-    hpfCutoffHz: settings.defaultHpfCutoffHz,
-    clickPaddingSec: settings.globalClickPaddingSec,
     markers: [],
     segments: [],
     waveformPeaks: new Float32Array(0),
-    envelope: null,
     scanStatus: 'scanning',
     scanProgress: 0,
   };
@@ -136,16 +122,11 @@ const UNDOABLE_ACTIONS = new Set<ProjectAction['type']>([
   'REMOVE_TAKE',
   'REORDER_TAKES',
   'SET_SORT_MODE',
-  'SET_TAKE_SENSITIVITY',
   'ADD_MARKER',
   'MOVE_MARKER',
   'DELETE_MARKER',
-  'RESET_AUTO_MARKERS',
   'TOGGLE_SEGMENT',
-  'APPLY_SEGMENT_RULE',
   'UPDATE_SETTINGS',
-  'SET_TAKE_PADDING',
-  'APPLY_CALIBRATION',
 ]);
 
 function applyProjectAction(state: ProjectState, action: ProjectAction): ProjectState {
@@ -236,31 +217,19 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         ...state,
         takes: state.takes.map((t) => {
           if (t.id !== action.takeId) return t;
-          const autoMarkers = detectClicksFromEnvelope(
-            action.envelope,
-            t.sensitivity,
-            action.duration,
-            t.id.slice(0, 8),
-          );
-          const manualMarkers = t.markers.filter((m) => m.source === 'manual');
+          // Legacy session files may carry extra marker fields; normalizeMarkers
+          // strips everything except id/time, so they are ignored on load.
           const markers = action.preservedMarkers
             ? normalizeMarkers(action.preservedMarkers, action.duration)
-            : normalizeMarkers([...autoMarkers, ...manualMarkers], action.duration);
+            : normalizeMarkers(t.markers, action.duration);
           const segments = action.preservedSegments
             ? action.preservedSegments
-            : buildSegmentsFromMarkers(
-                action.duration,
-                markers,
-                state.settings.segmentRule,
-                t.segments,
-                false,
-              );
+            : buildSegmentsFromMarkers(action.duration, markers, t.segments, false);
           return {
             ...t,
             duration: action.duration,
             streamInfo: action.streamInfo,
             waveformPeaks: action.waveformPeaks,
-            envelope: action.envelope,
             markers,
             segments,
             scanStatus: 'ready',
@@ -289,7 +258,6 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
           t.id === action.takeId
             ? {
                 ...t,
-                hpfCutoffHz: action.hpfCutoffHz ?? t.hpfCutoffHz,
                 selectedAudioTrackIndex: action.audioTrackIndex ?? t.selectedAudioTrackIndex,
                 scanStatus: 'scanning',
                 scanProgress: 0,
@@ -300,40 +268,6 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
       };
     }
 
-    case 'SET_TAKE_SENSITIVITY': {
-      return {
-        ...state,
-        takes: state.takes.map((t) => {
-          if (t.id !== action.takeId) return t;
-          const sensitivity = Math.min(1, Math.max(0, action.sensitivity));
-          if (!t.envelope) {
-            return { ...t, sensitivity };
-          }
-          const autoMarkers = detectClicksFromEnvelope(
-            t.envelope,
-            sensitivity,
-            t.duration,
-            t.id.slice(0, 8),
-          );
-          const manualMarkers = t.markers.filter((m) => m.source === 'manual');
-          const markers = normalizeMarkers([...autoMarkers, ...manualMarkers], t.duration);
-          const segments = buildSegmentsFromMarkers(
-            t.duration,
-            markers,
-            state.settings.segmentRule,
-            t.segments,
-            true,
-          );
-          return {
-            ...t,
-            sensitivity,
-            markers,
-            segments,
-          };
-        }),
-      };
-    }
-
     case 'ADD_MARKER': {
       let createdMarkerId: string | null = null;
       const nextTakes = state.takes.map((t) => {
@@ -341,17 +275,10 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         const newMarker: Marker = {
           id: `manual-${crypto.randomUUID().slice(0, 8)}`,
           time: Number(action.time.toFixed(4)),
-          source: action.source ?? 'manual',
         };
         createdMarkerId = newMarker.id;
         const markers = normalizeMarkers([...t.markers, newMarker], t.duration);
-        const segments = buildSegmentsFromMarkers(
-          t.duration,
-          markers,
-          state.settings.segmentRule,
-          t.segments,
-          true,
-        );
+        const segments = buildSegmentsFromMarkers(t.duration, markers, t.segments, true);
         return { ...t, markers, segments };
       });
       return {
@@ -368,17 +295,11 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
           if (t.id !== action.takeId || t.duration <= 0) return t;
           const updated = t.markers.map((m) =>
             m.id === action.markerId
-              ? { ...m, time: Number(action.time.toFixed(4)), source: 'manual' as const }
+              ? { ...m, time: Number(action.time.toFixed(4)) }
               : m,
           );
           const markers = normalizeMarkers(updated, t.duration);
-          const segments = buildSegmentsFromMarkers(
-            t.duration,
-            markers,
-            state.settings.segmentRule,
-            t.segments,
-            true,
-          );
+          const segments = buildSegmentsFromMarkers(t.duration, markers, t.segments, true);
           return { ...t, markers, segments };
         }),
       };
@@ -392,37 +313,7 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         takes: state.takes.map((t) => {
           if (t.id !== action.takeId) return t;
           const markers = t.markers.filter((m) => m.id !== action.markerId);
-          const segments = buildSegmentsFromMarkers(
-            t.duration,
-            markers,
-            state.settings.segmentRule,
-            t.segments,
-            true,
-          );
-          return { ...t, markers, segments };
-        }),
-      };
-    }
-
-    case 'RESET_AUTO_MARKERS': {
-      return {
-        ...state,
-        selectedMarkerId: null,
-        takes: state.takes.map((t) => {
-          if (t.id !== action.takeId || !t.envelope) return t;
-          const markers = detectClicksFromEnvelope(
-            t.envelope,
-            t.sensitivity,
-            t.duration,
-            t.id.slice(0, 8),
-          );
-          const segments = buildSegmentsFromMarkers(
-            t.duration,
-            markers,
-            state.settings.segmentRule,
-            undefined,
-            false,
-          );
+          const segments = buildSegmentsFromMarkers(t.duration, markers, t.segments, true);
           return { ...t, markers, segments };
         }),
       };
@@ -445,75 +336,10 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
       };
     }
 
-    case 'APPLY_SEGMENT_RULE': {
-      const nextSettings: ProjectSettings = {
-        ...state.settings,
-        segmentRule: action.rule,
-      };
-      return {
-        ...state,
-        settings: nextSettings,
-        takes: action.applyToAllTakes
-          ? state.takes.map((t) => ({
-              ...t,
-              segments: buildSegmentsFromMarkers(
-                t.duration,
-                t.markers,
-                action.rule,
-                undefined,
-                false,
-              ),
-            }))
-          : state.takes,
-      };
-    }
-
     case 'UPDATE_SETTINGS': {
-      const nextSettings: ProjectSettings = {
-        ...state.settings,
-        ...action.settings,
-      };
       return {
         ...state,
-        settings: nextSettings,
-        takes:
-          action.applyPaddingToAll && action.settings.globalClickPaddingSec !== undefined
-            ? state.takes.map((t) => ({
-                ...t,
-                clickPaddingSec: nextSettings.globalClickPaddingSec,
-              }))
-            : state.takes,
-      };
-    }
-
-    case 'SET_TAKE_PADDING': {
-      return {
-        ...state,
-        takes: state.takes.map((t) =>
-          t.id === action.takeId
-            ? { ...t, clickPaddingSec: Math.max(0, Math.min(2, action.clickPaddingSec)) }
-            : t,
-        ),
-      };
-    }
-
-    case 'APPLY_CALIBRATION': {
-      const { recommendedCutoffHz, recommendedSensitivity } = action.calibration;
-      return {
-        ...state,
-        settings: action.applyToAll
-          ? { ...state.settings, defaultHpfCutoffHz: recommendedCutoffHz }
-          : state.settings,
-        takes: state.takes.map((t) => {
-          if (!action.applyToAll && t.id !== action.takeId) return t;
-          return {
-            ...t,
-            sensitivity: recommendedSensitivity,
-            hpfCutoffHz: recommendedCutoffHz,
-            scanStatus: 'scanning',
-            scanProgress: 0,
-          };
-        }),
+        settings: { ...state.settings, ...action.settings },
       };
     }
 
@@ -527,21 +353,27 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         const match =
           byExact.get(`${t.filename}:${t.fileSize}`) ?? byName.get(t.filename);
         if (!match) return t;
-        const segments =
-          match.segments.length > 0 && t.duration > 0
-            ? match.segments
-            : buildSegmentsFromMarkers(
-                t.duration,
-                match.markers,
-                session.settings.segmentRule,
-              );
+        // Tolerate legacy fields on saved markers/segments by keeping only
+        // the fields the current types define.
+        const markers: Marker[] = (match.markers ?? []).map((m) => ({
+          id: m.id,
+          time: m.time,
+        }));
+        const segments: Segment[] =
+          match.segments && match.segments.length > 0 && t.duration > 0
+            ? match.segments.map((seg) => ({
+                id: seg.id,
+                start: seg.start,
+                end: seg.end,
+                role: seg.role,
+                excluded: seg.excluded,
+                ...(seg.userOverride ? { userOverride: true } : {}),
+              }))
+            : buildSegmentsFromMarkers(t.duration, markers);
         return {
           ...t,
-          selectedAudioTrackIndex: match.selectedAudioTrackIndex,
-          sensitivity: match.sensitivity,
-          hpfCutoffHz: match.hpfCutoffHz,
-          clickPaddingSec: match.clickPaddingSec,
-          markers: match.markers,
+          selectedAudioTrackIndex: match.selectedAudioTrackIndex ?? t.selectedAudioTrackIndex,
+          markers,
           segments,
         };
       });
@@ -561,7 +393,10 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         ...state,
         sortMode: session.sortMode,
         trimApplied: session.trimApplied,
-        settings: { ...DEFAULT_SETTINGS, ...session.settings },
+        settings: {
+          defaultAudioTrackIndex:
+            session.settings?.defaultAudioTrackIndex ?? DEFAULT_SETTINGS.defaultAudioTrackIndex,
+        },
         takes: sorted,
         activeTakeId: sorted[0]?.id ?? state.activeTakeId,
       };

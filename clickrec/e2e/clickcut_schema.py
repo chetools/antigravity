@@ -90,12 +90,6 @@ def validate_clickcut_session(
                     f"settings.{key} must be a finite number >= 0, got {val!r}"
                 )
 
-        default_hpf = settings.get("defaultHpfCutoffHz")
-        if not (_is_finite_number(default_hpf) and default_hpf > 0):
-            errors.append(
-                f"settings.defaultHpfCutoffHz must be a finite number > 0, got {default_hpf!r}"
-            )
-
         default_track = settings.get("defaultAudioTrackIndex")
         if not (_is_strict_int(default_track) and default_track >= 0):
             errors.append(
@@ -134,18 +128,6 @@ def validate_clickcut_session(
     if not (_is_strict_int(track_idx) and track_idx >= 0):
         errors.append(
             f"takes[0].selectedAudioTrackIndex must be a strict int >= 0, got {track_idx!r}"
-        )
-
-    sensitivity = take0.get("sensitivity")
-    if not (_is_finite_number(sensitivity) and 0.0 <= sensitivity <= 1.0):
-        errors.append(
-            f"takes[0].sensitivity must be a finite number in [0, 1], got {sensitivity!r}"
-        )
-
-    hpf_cutoff = take0.get("hpfCutoffHz")
-    if not (_is_finite_number(hpf_cutoff) and hpf_cutoff > 0):
-        errors.append(
-            f"takes[0].hpfCutoffHz must be a finite number > 0, got {hpf_cutoff!r}"
         )
 
     click_pad = take0.get("clickPaddingSec")

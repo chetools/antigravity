@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSegmentsFromMarkers, DEFAULT_SETTINGS, parseObsTimestamp } from '../core/timeline';
+import { buildSegmentsFromMarkers, parseObsTimestamp } from '../core/timeline';
 import {
   buildCutlistDocument,
   crc32,
@@ -13,8 +13,8 @@ import { StreamInfo, Take } from '../types/project';
 function makeTakeForScript(): Take {
   const filename = "2026-12-04 10-00-05 John's Demo.mkv";
   const markers = [
-    { id: 'm1', time: 2.0, source: 'auto' as const },
-    { id: 'm2', time: 8.0, source: 'auto' as const },
+    { id: 'm1', time: 2.0 },
+    { id: 'm2', time: 8.0 },
   ];
   const streamInfo: StreamInfo = {
     videoCodec: 'hevc',
@@ -44,13 +44,9 @@ function makeTakeForScript(): Take {
     lastModified: 1000,
     streamInfo,
     selectedAudioTrackIndex: 1,
-    sensitivity: 0.55,
-    hpfCutoffHz: 5000,
-    clickPaddingSec: 0.25,
     markers,
-    segments: buildSegmentsFromMarkers(12, markers, 'bookends'),
+    segments: buildSegmentsFromMarkers(12, markers),
     waveformPeaks: new Float32Array(0),
-    envelope: null,
     scanStatus: 'ready',
     scanProgress: 1,
   };
@@ -59,15 +55,16 @@ function makeTakeForScript(): Take {
 describe('scriptGenerator & uncompressed ZIP packager', () => {
   it('generates cutlist, safely escaped macOS/Linux & PowerShell scripts, and valid ZIP bundle', () => {
     const take = makeTakeForScript();
-    const doc = buildCutlistDocument([take], DEFAULT_SETTINGS, 'final_output.mp4');
+    const doc = buildCutlistDocument([take], 'final_output.mp4');
     expect(doc.takes).toHaveLength(1);
     expect(doc.takes[0].audioTrackIndex).toBe(1);
-    expect(doc.takes[0].keptIntervals).toEqual([{ start: 2.25, end: 7.75 }]);
+    expect(doc.takes[0].keptIntervals).toEqual([{ start: 2, end: 8 }]);
+    expect(doc).not.toHaveProperty('settings');
 
     const bash = generateMacLinuxScript(doc);
     expect(bash).toContain('#!/usr/bin/env bash');
     expect(bash).toContain('-map "0:a:${audio_idx}?"');
-    expect(bash).toContain(`cut_segment '2026-12-04 10-00-05 John'"'"'s Demo.mkv' 2.2500 7.7500 1`);
+    expect(bash).toContain(`cut_segment '2026-12-04 10-00-05 John'"'"'s Demo.mkv' 2.0000 8.0000 1`);
 
     const ps1 = generateWindowsPowerShellScript(doc);
     expect(ps1).toContain(`'2026-12-04 10-00-05 John''s Demo.mkv'`);
@@ -76,7 +73,7 @@ describe('scriptGenerator & uncompressed ZIP packager', () => {
     // Standard CRC-32 test vector for "123456789" === 0xCBF43926
     expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
 
-    const bundle = generateScriptBundle([take], DEFAULT_SETTINGS, 'final_output.mp4');
+    const bundle = generateScriptBundle([take], 'final_output.mp4');
     expect(bundle.zipBytes[0]).toBe(0x50); // 'P'
     expect(bundle.zipBytes[1]).toBe(0x4b); // 'K'
     expect(bundle.zipBytes[2]).toBe(0x03);
