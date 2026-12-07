@@ -1,7 +1,7 @@
 {
-  "name": "ClickCut — OBS Clicker Video Trimmer",
+  "name": "ClickCut — OBS Video Trimmer",
   "short_name": "ClickCut",
-  "description": "Zero-install client-side OBS video trimmer with automatic clicker transient detection and WebCodecs Smart Cut export.",
+  "description": "Zero-install client-side OBS video trimmer with manual markers and WebCodecs Smart Cut export.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0b0d10",
