@@ -10,21 +10,13 @@ import json
 import os
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = APP_ROOT / "config.json"
 STATE_DIR = APP_ROOT / ".state"
 QUIZZES_DIR = APP_ROOT / "quizzes"
 TEMPLATES_DIR = APP_ROOT / "templates"
-
-
-@dataclass
-class CourseSebRecord:
-    file_id: Optional[int] = None
-    file_name: str = ""
-    download_url: str = ""
-    uploaded_at: str = ""
 
 
 @dataclass
@@ -36,10 +28,10 @@ class AppConfig:
     active_course_id: Optional[int] = None
     active_course_name: str = ""
     active_course_code: str = ""
-    campus_ip_filter: str = ""
-    campus_ip_detected_ip: str = ""
-    campus_ip_updated_at: str = ""
-    seb_local_path: str = "templates/course_exam.seb"
+    # Saved shortlist of courses the instructor actively teaches/grades
+    pinned_courses: List[Dict[str, Any]] = field(default_factory=list)
+    seb_local_path: str = "templates/default_exam_template.seb"
+    seb_quit_password: str = ""
     course_seb_files: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     default_time_limit_minutes: int = 15
     default_shuffle_answers: bool = True
@@ -53,12 +45,23 @@ class AppConfig:
             url = "https://" + url
         return url
 
+    def seb_start_url(self, course_id: Optional[int] = None) -> str:
+        cid = course_id or self.active_course_id
+        base = self.normalized_base_url()
+        if not base or not cid:
+            return ""
+        return f"{base}/courses/{cid}/quizzes"
+
     def get_course_seb(self, course_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
         cid = str(course_id or self.active_course_id or "")
         return self.course_seb_files.get(cid)
 
     def set_course_seb(self, course_id: int, record: Dict[str, Any]) -> None:
         self.course_seb_files[str(course_id)] = record
+
+    def clear_course_seb(self, course_id: Optional[int] = None) -> None:
+        cid = str(course_id or self.active_course_id or "")
+        self.course_seb_files.pop(cid, None)
 
     def to_public_dict(self) -> Dict[str, Any]:
         """Return config safe for UI display (masks API token)."""
@@ -73,6 +76,9 @@ class AppConfig:
             data["canvas_api_token_masked"] = ""
             data["has_token"] = False
         data.pop("canvas_api_token", None)
+        data["seb_start_url"] = self.seb_start_url()
+        data["has_seb_quit_password"] = bool((self.seb_quit_password or "").strip())
+        data["seb_mode"] = "custom" if self.get_course_seb() else "auto"
         return data
 
 
@@ -83,7 +89,7 @@ def ensure_dirs() -> None:
 
 
 def load_config(config_path: Path = CONFIG_PATH) -> AppConfig:
-    """Load config from config.json, with optional fallback to environment variables."""
+    """Load config from config.json, ignoring deprecated keys safely."""
     ensure_dirs()
     data: Dict[str, Any] = {}
     if config_path.exists():
@@ -92,7 +98,6 @@ def load_config(config_path: Path = CONFIG_PATH) -> AppConfig:
             if isinstance(raw, dict):
                 data = raw
 
-    # Optional environment variable overrides for CLI / CI usage
     if not data.get("canvas_base_url") and os.getenv("CANVAS_BASE_URL"):
         data["canvas_base_url"] = os.environ["CANVAS_BASE_URL"]
     if not data.get("canvas_api_token") and os.getenv("CANVAS_API_TOKEN"):
@@ -102,8 +107,6 @@ def load_config(config_path: Path = CONFIG_PATH) -> AppConfig:
             data["active_course_id"] = int(os.environ["COURSE_ID"])
         except ValueError:
             pass
-    if not data.get("campus_ip_filter") and os.getenv("CAMPUS_IP_FILTER"):
-        data["campus_ip_filter"] = os.environ["CAMPUS_IP_FILTER"]
 
     valid_fields = {f.name for f in AppConfig.__dataclass_fields__.values()}
     filtered = {k: v for k, v in data.items() if k in valid_fields}
@@ -121,6 +124,5 @@ def save_config(cfg: AppConfig, config_path: Path = CONFIG_PATH) -> Path:
     try:
         os.chmod(config_path, 0o600)
     except OSError:
-        # Windows / FAT32 USB drives may ignore POSIX chmod
         pass
     return config_path

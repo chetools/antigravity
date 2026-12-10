@@ -1,0 +1,124 @@
+title: Ponchon-Savarit - Five Deterministic Questions, Increasing Difficulty
+slug: ponchon_savarit_deterministic_5
+quiz_type: assignment
+shuffle_answers: true
+show_correct_answers: false
+one_question_at_a_time: false
+cant_go_back: false
+allowed_attempts: 1
+hide_results: always
+description: |-
+  Five questions on the Ponchon-Savarit lecture from the packaged homework (ponchon-savarit v3), in increasing order of difficulty, from a single true/false recognition item (1 point) to a six-statement discrimination item (3 points). Every question is of a fully deterministic type - true/false, multiple choice, multiple dropdowns, or multiple answers - whose correct answer is certain and is graded automatically by Canvas. There are no numerical answers, no exact-text answers, and no manually graded items.
+  Symbols used in this quiz, defined before first use: x is the liquid mole fraction of the more volatile component (dimensionless); y is the vapour mole fraction of the more volatile component (dimensionless); H is molar enthalpy (J/mol), with subscripts V for vapour, L for liquid, D for distillate and B for bottoms; D and B are the distillate and bottoms molar flow rates (mol/s); Q_C is the condenser cooling duty (J/s), taken as positive for heat removed, and Q_B is the reboiler heating duty (J/s), taken as positive for heat added, following the lecture convention; R is the reflux ratio (dimensionless), the liquid returned per mole of distillate taken; the Greek capital delta with subscript D or B denotes the upper or lower difference point (a point on the diagram, no units); Delta_H_vap, written with the Greek capital delta in the questions, is the enthalpy of vaporization of the mixture (J/mol).
+questions:
+- id: q1
+  name: 'Difficulty 1 of 5: when the method is not needed (true/false)'
+  type: true_false_question
+  points: 1
+  stem: |-
+    True or false: if the vertical distance between the vapour-enthalpy curve and the liquid-enthalpy curve stays constant as composition changes, so that \(\Delta H_{\text{vap}}\) does not vary with composition, then McCabe-Thiele can be a good approximation and Ponchon-Savarit is not needed.
+  correct: true
+  feedback: What matters is not how either curve moves on its own, but whether the difference between them changes.
+    A constant difference is exactly the case in which the constant-molar-flow approximation holds well.
+  source_quote: Because although the enthalpy changes, the enthalpy of vaporization, the difference between these
+    two lines, is fairly constant. So we don't necessarily need Ponchon–Savarit for this McCabe–Thiele to be very
+    good there.
+- id: q2
+  name: 'Difficulty 2 of 5: the enthalpy of vaporization expression (multiple choice)'
+  type: multiple_choice_question
+  points: 1
+  stem: |-
+    At one fixed composition, \(H_V\) is the vapour enthalpy (J/mol) and \(H_L\) is the liquid enthalpy (J/mol). Which expression gives \(\Delta H_{\text{vap}}\), the enthalpy of vaporization of the mixture (J/mol) at that composition?
+  choices:
+  - text: |-
+      \(\Delta H_{\text{vap}} = H_V - H_L\)
+    correct: true
+  - text: |-
+      \(\Delta H_{\text{vap}} = H_L - H_V\)
+  - text: |-
+      \(\Delta H_{\text{vap}} = H_V + H_L\)
+  - text: |-
+      \(\Delta H_{\text{vap}} = H_V / H_L\)
+  feedback: |-
+    The enthalpy of vaporization is the vertical distance between the two curves at the same composition:
+    \[\Delta H_{\text{vap}} = H_V - H_L\]
+  source_quote: It is the difference between those two lines or those two curves that matter.
+- id: q3
+  name: 'Difficulty 3 of 5: reading the enthalpy-composition diagram (multiple choice, image)'
+  type: multiple_choice_question
+  points: 2
+  stem: The image is an enthalpy-composition diagram. At the marked composition of 0.8, the green double-headed
+    arrow spans the vertical distance between the liquid-enthalpy curve and the vapour-enthalpy curve. What does
+    that distance represent?
+  image: assets/ponchon-savarit-enthalpy-composition.png
+  diagram_alt: Enthalpy-composition diagram with a blue vapour-enthalpy curve above a red liquid-enthalpy curve
+    and a green double-headed vertical arrow between them at a composition of 0.8
+  choices:
+  - text: The enthalpy of vaporization of the mixture at that composition
+    correct: true
+  - text: The condenser cooling per mole of distillate
+  - text: The sensible heat carried by the liquid from the feed stage
+  - text: The difference between the distillate and bottoms compositions
+  feedback: A vertical distance at one fixed composition is a difference of enthalpies at that composition, which
+    is the enthalpy needed to vaporize the mixture of that composition.
+  source_quote: Anywhere in the middle, that would be the enthalpy of vaporization of the mixture.
+- id: q4
+  name: 'Difficulty 4 of 5: placing the lower difference point and the feed switch (multiple dropdowns)'
+  type: multiple_dropdowns_question
+  points: 2
+  stem: Complete each part. The lower difference point sits at the [comp] composition, at an enthalpy equal to [enth].
+    Below the feed stage, construction lines are drawn from [point]. As the reflux ratio increases, the upper difference
+    point moves [dir].
+  blanks:
+    comp:
+    - text: bottoms
+      correct: true
+    - text: distillate
+    - text: feed
+    enth:
+    - text: the bottoms enthalpy minus the reboiler heating per mole of bottoms
+      correct: true
+    - text: the bottoms enthalpy plus the reboiler heating per mole of bottoms
+    - text: the bottoms enthalpy minus the condenser cooling per mole of distillate
+    point:
+    - text: the lower difference point
+      correct: true
+    - text: the upper difference point
+    - text: the feed point on the liquid-enthalpy curve
+    dir:
+    - text: further up, away from the diagram
+      correct: true
+    - text: further down, toward the diagram
+    - text: sideways, to a new composition
+  feedback: |-
+    The lower difference point sits at \(x_B\) and \(H_B - Q_B/B\): the reboiler term is subtracted, and its flow is the bottoms flow. Below the feed stage the balances are those of the stripping section, so the construction switches to that point; a higher reflux ratio raises \(Q_C/D\) and pushes the upper point further up.
+  source_quote: You transition by putting in your feed stage. Once you put in your feed stage, everything below
+    that then now satisfies the material and energy balances associated with the stripping section.
+- id: q5
+  name: 'Difficulty 5 of 5: separating correct statements from standard traps (multiple answers)'
+  type: multiple_answers_question
+  points: 3
+  stem: Which statements are correct? Select all that apply. Three of the six statements are correct; the other
+    three are standard errors.
+  choices:
+  - text: |-
+      For a total condenser, the vapour leaving stage 1 has the distillate composition: \(y_1 = x_D\)
+    correct: true
+  - text: |-
+      The upper difference point sits at the distillate enthalpy plus the condenser cooling per mole of bottoms, \(H_D + Q_C/B\)
+    correct: false
+  - text: |-
+      The lower difference point sits at the bottoms enthalpy minus the reboiler heating per mole of bottoms, \(H_B - Q_B/B\)
+    correct: true
+  - text: Below the feed stage, construction lines are still drawn from the upper difference point
+    correct: false
+  - text: At minimum reflux, a construction line coincides with an equilibrium (tie) line, so a stage makes no progress
+      in composition
+    correct: true
+  - text: At very high reflux, the difference points move closer to the diagram and more stages are needed
+    correct: false
+  feedback: 'The three errors are the ones the lecture derivation rules out: the condenser term is divided by the
+    distillate flow, not the bottoms flow; the construction switches to the lower difference point at the feed stage;
+    and high reflux moves the difference points further away and reduces the stage count.'
+  source_quote: And so what happens is that if this equilibrium relationship, the lines, end up overlapping over
+    one of those Ponchon–Savarit lines, then that stage brings you nowhere.

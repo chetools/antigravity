@@ -1,4 +1,4 @@
-"""Canvas-safe LaTeX equation handling and diagram/image asset embedding.
+"""Canvas-safe LaTeX equation handling and multimedia (image/audio/video/file) embedding.
 
 Canvas Classic Quizzes has several well-known quirks:
 1. Raw `$...$` and `$$...$$` are NOT rendered by MathJax in Classic Quizzes;
@@ -9,8 +9,9 @@ Canvas Classic Quizzes has several well-known quirks:
 3. Canvas's HTML sanitizer strips raw inline `<svg>` tags in Classic Quizzes.
    Diagrams must be uploaded to Canvas Files as PNG/JPG/WebP images and embedded
    via `<img src="/courses/{course_id}/files/{file_id}/preview" ... />`.
-4. Rich HTML (equations and diagrams) inside answer choices MUST be placed in
-   `answer_html` (in addition to a plain-text fallback in `answer_text`).
+4. Rich HTML (equations, images, audio, video, or links) inside answer choices
+   MUST be placed in `answer_html` (in addition to a plain-text fallback in
+   `answer_text`).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import html
 import re
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
+from urllib.parse import quote
 
 # Matches \( ... \) and \[ ... \] across newlines
 _INLINE_MATH_RE = re.compile(r"\\\((.+?)\\\)", re.DOTALL)
@@ -38,11 +40,36 @@ _RAW_INLINE_DOLLAR_RE = re.compile(
 # Matches Markdown image syntax ![alt](path)
 _MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
 
-# Matches explicit {{image:filename}} or {{diagram:id}} placeholders
-_PLACEHOLDER_IMG_RE = re.compile(r"\{\{\s*(?:image|diagram)\s*:\s*([^}|]+?)(?:\|([^}]*))?\s*\}\}")
+# Matches explicit {{image|diagram|media|audio|video|file:path|alt}} placeholders
+_PLACEHOLDER_MEDIA_RE = re.compile(
+    r"\{\{\s*(image|diagram|media|audio|video|file)\s*:\s*([^}|]+?)(?:\|([^}]*))?\s*\}\}",
+    re.IGNORECASE,
+)
 
 # Matches raw <svg ...>...</svg>
 _RAW_SVG_RE = re.compile(r"<svg\b[^>]*>.*?</svg>", re.DOTALL | re.IGNORECASE)
+
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
+AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
+VIDEO_EXTS = {".mp4", ".webm", ".mov", ".m4v"}
+
+
+def classify_media_kind(ref: str, explicit_kind: Optional[str] = None) -> str:
+    """Classify a media file path into 'image', 'audio', 'video', or 'file'."""
+    if explicit_kind:
+        k = explicit_kind.strip().lower()
+        if k in ("image", "diagram"):
+            return "image"
+        if k in ("audio", "video", "file"):
+            return k
+    ext = Path(ref.split("?", 1)[0]).suffix.lower()
+    if ext in IMAGE_EXTS:
+        return "image"
+    if ext in AUDIO_EXTS:
+        return "audio"
+    if ext in VIDEO_EXTS:
+        return "video"
+    return "file"
 
 
 def _sanitize_latex_body(latex: str) -> str:
@@ -58,7 +85,6 @@ def convert_raw_dollar_math(text: str) -> Tuple[str, int]:
     """Convert raw $$...$$ and $...$ math to Canvas-safe \\[...\\] and \\(...\\).
 
     Protects standalone currency tokens like `$50` so they do not pair with math `$`.
-    Returns (converted_text, replacement_count).
     """
     count = 0
     currency_tokens: List[str] = []
@@ -106,7 +132,6 @@ def lint_math_and_media(text: str, field_name: str) -> List[str]:
     if not text:
         return warnings
 
-    # Check for raw $ delimiters (ignoring standalone currency)
     if _RAW_DISPLAY_DOLLAR_RE.search(text):
         warnings.append(
             f"{field_name}: Found raw $$...$$ delimiter (auto-converted to \\[...\\] on push)."
@@ -118,13 +143,11 @@ def lint_math_and_media(text: str, field_name: str) -> List[str]:
                 f"{field_name}: Found raw $...$ math (auto-converted to \\(...\\) on push; prefer \\(...\\) in YAML)."
             )
 
-    # Check for control characters caused by double-quoted YAML eating \f, \t, \r, \b
     if any(ch in text for ch in ("\x0c", "\x08", "\r")):
         warnings.append(
             f"{field_name}: Contains control character (likely from YAML double-quoted string eating \\frac, \\beta, or \\rho). Use a YAML literal block (|-) or single quotes!"
         )
 
-    # Check for raw < or > inside \(...\) or \[...\]
     for regex in (_INLINE_MATH_RE, _DISPLAY_MATH_RE):
         for m in regex.finditer(text):
             if "<" in m.group(1) or ">" in m.group(1):
@@ -135,28 +158,24 @@ def lint_math_and_media(text: str, field_name: str) -> List[str]:
 
     if _RAW_SVG_RE.search(text):
         warnings.append(
-            f"{field_name}: Contains raw inline <svg>. Canvas strips inline <svg>; rasterize to PNG via the Web UI or reference a .png file."
+            f"{field_name}: Contains raw inline <svg>. Canvas strips inline <svg>; rasterize to PNG via the Web UI or bundle a .png in a .zip."
         )
 
     return warnings
 
 
 def contains_rich_html_or_math(text: str) -> bool:
-    """Detect if text needs answer_html in Canvas (math, images, or HTML tags)."""
+    """Detect if text needs answer_html in Canvas (math, media, or HTML tags)."""
     if not text:
         return False
+    low = text.lower()
     return bool(
         _INLINE_MATH_RE.search(text)
         or _DISPLAY_MATH_RE.search(text)
-        or "<img" in text.lower()
-        or "<sub" in text.lower()
-        or "<sup" in text.lower()
-        or "<br" in text.lower()
-        or "<p" in text.lower()
-        or "<strong" in text.lower()
-        or "<em" in text.lower()
-        or "<code" in text.lower()
-        or "<table" in text.lower()
+        or any(
+            tag in low
+            for tag in ("<img", "<audio", "<video", "<a ", "<sub", "<sup", "<br", "<p", "<strong", "<em", "<code", "<table")
+        )
     )
 
 
@@ -170,35 +189,81 @@ def strip_html_for_plain_fallback(rich_html: str) -> str:
         rich_html,
         flags=re.IGNORECASE,
     )
+    s = re.sub(r"<audio\b[^>]*>.*?</audio>", "[Audio clip]", s, flags=re.IGNORECASE | re.DOTALL)
+    s = re.sub(r"<video\b[^>]*>.*?</video>", "[Video clip]", s, flags=re.IGNORECASE | re.DOTALL)
     s = re.sub(r"<[^>]+>", " ", s)
     s = html.unescape(s)
     s = re.sub(r"\s+", " ", s).strip()
     return s or "See formatted choice"
 
 
-def resolve_and_embed_images(
+def _render_media_tag(url: str, label: str, kind: str) -> str:
+    url_esc = html.escape(url)
+    label_esc = html.escape(label)
+    if kind == "image":
+        return (
+            f'<img src="{url_esc}" alt="{label_esc}" '
+            f'style="max-width:100%; height:auto; display:block; margin:8px 0;" />'
+        )
+    if kind == "audio":
+        return (
+            f'<div style="margin:8px 0;">'
+            f'<audio controls preload="metadata" src="{url_esc}" style="max-width:100%;">'
+            f'<a href="{url_esc}">{label_esc}</a></audio></div>'
+        )
+    if kind == "video":
+        return (
+            f'<div style="margin:8px 0;">'
+            f'<video controls preload="metadata" src="{url_esc}" '
+            f'style="max-width:100%; max-height:420px; border-radius:6px;">'
+            f'<a href="{url_esc}">{label_esc}</a></video></div>'
+        )
+    return (
+        f'<p style="margin:8px 0;">'
+        f'<a href="{url_esc}" target="_blank" rel="noopener">📎 {label_esc}</a></p>'
+    )
+
+
+def resolve_local_media_path(ref: str, base_dir: Path) -> Optional[Path]:
+    """Safely resolve a relative media path inside base_dir (blocking path traversal)."""
+    cleaned = ref.strip().replace("\\", "/")
+    if not cleaned or cleaned.startswith(("http://", "https://", "/courses/", "data:")):
+        return None
+    base_resolved = base_dir.resolve()
+    candidate = (base_resolved / cleaned).resolve()
+    try:
+        candidate.relative_to(base_resolved)
+    except ValueError:
+        return None
+    if candidate.exists() and candidate.is_file():
+        return candidate
+    return None
+
+
+def resolve_and_embed_media(
     text: str,
     base_dir: Path,
-    upload_fn: Optional[Callable[[Path], str]] = None,
+    upload_fn: Optional[Callable[[Path, str], str]] = None,
     rasterized_assets: Optional[Dict[str, bytes]] = None,
     upload_bytes_fn: Optional[Callable[[str, bytes, str], str]] = None,
+    asset_url_prefix: Optional[str] = None,
 ) -> str:
-    """Replace ![alt](path) and {{image:path|alt}} with Canvas <img> tags."""
+    """Replace ![alt](path) and {{image|media|audio|video|file:path|alt}} with Canvas HTML tags."""
     if not text:
         return ""
 
     rasterized_assets = rasterized_assets or {}
 
-    def _build_img_tag(ref: str, alt: str) -> str:
+    def _build_tag(ref: str, alt: str, explicit_kind: Optional[str] = None) -> str:
         ref = ref.strip()
-        alt_clean = html.escape(alt.strip() or Path(ref).stem.replace("_", " "))
+        kind = classify_media_kind(ref, explicit_kind)
+        label = alt.strip() or Path(ref).name
 
+        # Already a remote URL or Canvas URL
         if ref.startswith(("http://", "https://", "/courses/", "data:")):
-            return (
-                f'<img src="{html.escape(ref)}" alt="{alt_clean}" '
-                f'style="max-width:100%; height:auto; display:block; margin:8px 0;" />'
-            )
+            return _render_media_tag(ref, label, kind)
 
+        # In-memory rasterized PNG (from browser SVG->PNG conversion)
         if ref in rasterized_assets:
             png_bytes = rasterized_assets[ref]
             if upload_bytes_fn:
@@ -206,17 +271,18 @@ def resolve_and_embed_images(
             else:
                 b64 = base64.b64encode(png_bytes).decode("ascii")
                 url = f"data:image/png;base64,{b64}"
-            return (
-                f'<img src="{html.escape(url)}" alt="{alt_clean}" '
-                f'style="max-width:100%; height:auto; display:block; margin:8px 0;" />'
-            )
+            return _render_media_tag(url, label, "image")
 
-        local_path = (base_dir / ref).resolve()
-        if not local_path.exists():
-            return f'<span style="color:#b91c1c;">[Missing image: {html.escape(ref)}]</span>'
+        # Resolve local file relative to quiz base_dir (e.g., quizzes/<bundle>/ or quizzes/)
+        local_path = resolve_local_media_path(ref, base_dir)
+        if not local_path:
+            return f'<span style="color:#b91c1c;">[Missing media: {html.escape(ref)}]</span>'
 
         if upload_fn:
-            url = upload_fn(local_path)
+            url = upload_fn(local_path, kind)
+        elif asset_url_prefix:
+            rel_posix = local_path.relative_to(base_dir.resolve()).as_posix()
+            url = f"{asset_url_prefix.rstrip('/')}/{quote(rel_posix, safe='/')}"
         else:
             ext = local_path.suffix.lower().lstrip(".")
             mime = {
@@ -226,20 +292,28 @@ def resolve_and_embed_images(
                 "gif": "image/gif",
                 "webp": "image/webp",
                 "svg": "image/svg+xml",
-            }.get(ext, "image/png")
+                "mp3": "audio/mpeg",
+                "wav": "audio/wav",
+                "m4a": "audio/mp4",
+                "ogg": "audio/ogg",
+                "mp4": "video/mp4",
+                "webm": "video/webm",
+                "pdf": "application/pdf",
+            }.get(ext, "application/octet-stream")
             b64 = base64.b64encode(local_path.read_bytes()).decode("ascii")
             url = f"data:{mime};base64,{b64}"
 
-        return (
-            f'<img src="{html.escape(url)}" alt="{alt_clean}" '
-            f'style="max-width:100%; height:auto; display:block; margin:8px 0;" />'
-        )
+        return _render_media_tag(url, label, kind)
 
-    out = _MD_IMAGE_RE.sub(lambda m: _build_img_tag(m.group(2), m.group(1)), text)
-    out = _PLACEHOLDER_IMG_RE.sub(
-        lambda m: _build_img_tag(m.group(1), m.group(2) or ""), out
+    out = _MD_IMAGE_RE.sub(lambda m: _build_tag(m.group(2), m.group(1), "image"), text)
+    out = _PLACEHOLDER_MEDIA_RE.sub(
+        lambda m: _build_tag(m.group(2), m.group(3) or "", m.group(1)), out
     )
     return out
+
+
+# Backward-compatible alias
+resolve_and_embed_images = resolve_and_embed_media
 
 
 def svg_asset_key(svg_text: str) -> str:
@@ -251,21 +325,23 @@ def svg_asset_key(svg_text: str) -> str:
 def format_text_to_canvas_html(
     text: str,
     base_dir: Path,
-    upload_fn: Optional[Callable[[Path], str]] = None,
+    upload_fn: Optional[Callable[[Path, str], str]] = None,
     rasterized_assets: Optional[Dict[str, bytes]] = None,
     upload_bytes_fn: Optional[Callable[[str, bytes, str], str]] = None,
+    asset_url_prefix: Optional[str] = None,
     wrap_paragraphs: bool = True,
 ) -> str:
-    """Convert YAML text (with LaTeX, Markdown images, or HTML) into Canvas-ready HTML."""
+    """Convert YAML text (with LaTeX, Markdown/placeholder media, or HTML) into Canvas-ready HTML."""
     if not text:
         return ""
     s = sanitize_canvas_math(text.strip())
-    s = resolve_and_embed_images(
+    s = resolve_and_embed_media(
         s,
         base_dir=base_dir,
         upload_fn=upload_fn,
         rasterized_assets=rasterized_assets,
         upload_bytes_fn=upload_bytes_fn,
+        asset_url_prefix=asset_url_prefix,
     )
     if re.search(r"<(p|div|ul|ol|table|pre|blockquote|h[1-6])\b", s, re.IGNORECASE):
         return s

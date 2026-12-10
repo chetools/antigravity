@@ -1,0 +1,417 @@
+title: Ponchon-Savarit — Feature Demonstration Quiz
+slug: ponchon_savarit_demo
+quiz_type: practice_quiz
+time_limit: 60
+shuffle_answers: true
+show_correct_answers: false
+one_question_at_a_time: false
+cant_go_back: false
+allowed_attempts: -1
+hide_results: until_after_last_attempt
+description: |-
+  Demonstration quiz built from the Ponchon-Savarit lecture transcript in the packaged homework (ponchon-savarit v3). It exercises every Canvas Classic Quiz question type and every formatting feature of the canvas-transcript-quiz skill: equations in stems, choices and feedback, display mathematics, an SVG diagram in a stem, SVG diagrams in answer choices, and a local PNG image.
+  Symbols used in this quiz, defined before first use: x is the liquid mole fraction of the more volatile component (dimensionless); y is the vapour mole fraction of the more volatile component (dimensionless); H is molar enthalpy (J/mol), with subscripts V for vapour, L for liquid, D for distillate and B for bottoms; V and L are the vapour and liquid molar flow rates (mol/s), with a stage subscript n; D and B are the distillate and bottoms molar flow rates (mol/s); Q_C is the condenser cooling duty (J/s), taken as positive for heat removed, and Q_B is the reboiler heating duty (J/s), taken as positive for heat added, following the lecture convention; R is the reflux ratio (dimensionless), the liquid returned per mole of distillate taken; Delta_D and Delta_B, written with the Greek capital delta in the questions, are the upper and lower difference points (points on the diagram, no units); Delta_H_vap, written with the Greek capital delta in the questions, is the enthalpy of vaporization of the mixture (J/mol).
+questions:
+- id: q01
+  name: Part I separator
+  type: text_only_question
+  points: 0
+  stem: Part I — The diagram, the difference points, and the construction. Questions q02 to q16 use the enthalpy-composition
+    diagram and the balances from the lecture.
+  source_quote: The Ponchon–Savarit is a graphical weapon that combines material and energy balances.
+- id: q02
+  name: Units of the vertical axis
+  type: multiple_choice_question
+  points: 1
+  stem: |-
+    The vertical axis of a Ponchon-Savarit diagram is the molar enthalpy \(H\). Which unit belongs on that axis?
+  choices:
+  - text: |-
+      \(\text{ J/mol}\)
+    correct: true
+  - text: |-
+      \(\text{ J/s}\)
+  - text: |-
+      \(\text{ mol/J}\)
+  - text: |-
+      \(\text{ J}\cdot\text{mol}\)
+  feedback: |-
+    The axis is an enthalpy per mole, not a rate and not a total energy, so its unit is \(\text{ J/mol}\).
+  source_quote: Joules per mole is the units of the y-axis.
+- id: q03
+  name: Enthalpy of vaporization from the two curves
+  type: multiple_choice_question
+  points: 2
+  stem: |-
+    At one fixed composition, \(H_V\) is the vapour enthalpy (J/mol) and \(H_L\) is the liquid enthalpy (J/mol). Which expression gives \(\Delta H_{\text{vap}}\), the enthalpy of vaporization of the mixture (J/mol) at that composition?
+  choices:
+  - text: |-
+      \(\Delta H_{\text{vap}} = H_V - H_L\)
+    correct: true
+  - text: |-
+      \(\Delta H_{\text{vap}} = H_L - H_V\)
+  - text: |-
+      \(\Delta H_{\text{vap}} = H_V + H_L\)
+  - text: |-
+      \(\Delta H_{\text{vap}} = H_V / H_L\)
+  feedback: |-
+    The enthalpy of vaporization is the vertical distance between the two curves at the same composition:
+    \[\Delta H_{\text{vap}} = H_V - H_L\]
+    If that distance is constant along the column, the McCabe-Thiele approximation is good and Ponchon-Savarit is not needed.
+  source_quote: It is the difference between those two lines or those two curves that matter.
+- id: q04
+  name: Reading the construction on an SVG diagram in the stem
+  type: multiple_choice_question
+  points: 2
+  stem: |-
+    In the diagram below, the dashed line is the equilibrium (tie) line that gives \(x_1\), the liquid composition in equilibrium with \(y_1\), the vapour composition leaving stage 1. A straight line is drawn from the upper difference point through the liquid point at \(x_1\) on the liquid-enthalpy curve. Where that line meets the vapour-enthalpy curve, what composition is obtained?
+  diagram_alt: Enthalpy-composition diagram with vapour and liquid enthalpy curves, an upper difference point above
+    the distillate composition, a dashed equilibrium line from y1 to x1, and a straight construction line from the
+    difference point through the liquid point at x1 meeting the vapour curve at y2
+  diagram_svg: |-
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 300" width="460" height="300">
+      <rect width="460" height="300" fill="#ffffff"/>
+      <line x1="50" y1="260" x2="430" y2="260" stroke="#0f172a" stroke-width="2"/>
+      <line x1="50" y1="260" x2="50" y2="20" stroke="#0f172a" stroke-width="2"/>
+      <path d="M 50 95 Q 240 80 430 60" fill="none" stroke="#1d4ed8" stroke-width="3"/>
+      <path d="M 50 210 Q 240 225 430 240" fill="none" stroke="#b91c1c" stroke-width="3"/>
+      <text x="58" y="86" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#1d4ed8">H<tspan dy="4" font-size="11">V</tspan></text>
+      <text x="382" y="232" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#b91c1c">H<tspan dy="4" font-size="11">L</tspan></text>
+      <line x1="400" y1="25" x2="300" y2="230" stroke="#047857" stroke-width="2"/>
+      <line x1="400" y1="60" x2="300" y2="230" stroke="#0f172a" stroke-width="2" stroke-dasharray="6 4"/>
+      <circle cx="400" cy="25" r="5" fill="#047857"/>
+      <circle cx="400" cy="60" r="4" fill="#1d4ed8"/>
+      <circle cx="379" cy="67" r="4" fill="#047857"/>
+      <circle cx="300" cy="230" r="4" fill="#b91c1c"/>
+      <text x="410" y="22" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#047857">Δ<tspan dy="4" font-size="11">D</tspan></text>
+      <text x="412" y="82" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#0f172a">y<tspan dy="4" font-size="11">1</tspan></text>
+      <text x="342" y="60" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#047857">y<tspan dy="4" font-size="11">2</tspan></text>
+      <text x="272" y="252" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#0f172a">x<tspan dy="4" font-size="11">1</tspan></text>
+      <text x="408" y="278" font-family="Arial, Helvetica, sans-serif" font-size="13" font-style="italic" fill="#0f172a">x, y</text>
+      <text x="14" y="34" font-family="Arial, Helvetica, sans-serif" font-size="13" font-style="italic" fill="#0f172a">H</text>
+    </svg>
+  choices:
+  - text: The vapour composition leaving the next stage down, y2
+    correct: true
+  - text: The liquid composition in equilibrium with y1, x1
+  - text: The bottoms composition, xB
+  - text: The feed composition, zF
+  feedback: |-
+    Equilibrium steps and balance steps alternate: equilibrium gives \(x_1\) from \(y_1\), and the balance line from the difference point then gives \(y_2\). Equilibrium then gives \(x_2\) from \(y_2\), and the pattern continues.
+  source_quote: And when you do this, you obtain this point here. And that's going to be y2.
+- id: q05
+  name: Display mathematics and similar triangles
+  type: multiple_choice_question
+  points: 2
+  stem: |-
+    Dividing the energy balance by the component material balance for the envelope at the top of the column, so that the flow rates cancel, gives
+    \[\frac{H_{V,n+1} - H_{L,n}}{y_{n+1} - x_n} = \frac{H_{\Delta D} - H_{V,n+1}}{x_D - y_{n+1}}\]
+    In this equation \(H_{\Delta D}\) is the enthalpy coordinate of the upper difference point (J/mol) and \(x_D\) is the distillate composition (dimensionless). What does this equality justify?
+  choices:
+  - text: The two triangles that share the vapour point are similar, so the difference point, the liquid point and
+      the vapour point lie on one straight line
+    correct: true
+  - text: The operating lines of the McCabe-Thiele method are straight, so molar flow rates are constant
+  - text: The enthalpy of vaporization is the same at every composition, so no energy balance is needed
+  - text: The vapour and liquid passing each other have the same composition at every stage, so no stages are needed
+  feedback: Each side of the displayed equation is the ratio of a vertical leg to a horizontal leg. Equal ratios
+    for triangles that share the vapour point make the triangles similar, and similar triangles have their hypotenuses
+    on the same straight line.
+  source_quote: It's a graphical method and the reasoning behind all the straight lines present in the Ponchon–Savarit
+    is that those are actually justified by similar triangles.
+- id: q06
+  name: When the method is relevant
+  type: multiple_answers_question
+  points: 2
+  stem: Which statements about the Ponchon-Savarit method are correct? Select all that apply.
+  choices:
+  - text: It combines material balances and energy balances at every stage
+    correct: true
+  - text: It is needed when the enthalpy of vaporization of the mixture varies with composition
+    correct: true
+  - text: It assumes constant molar flow rates in each section of the column
+    correct: false
+  - text: |-
+      It is a graphical method drawn on an enthalpy-composition diagram, with enthalpy in \(\text{ J/mol}\) on the vertical axis
+    correct: true
+  - text: It replaces the equilibrium relation, so vapour-liquid equilibrium data are not needed
+    correct: false
+  feedback: Constant molar flow is the McCabe-Thiele assumption that Ponchon-Savarit drops, and the equilibrium
+    relation is still used at every stage to pass from a vapour composition to the liquid composition in equilibrium
+    with it.
+  source_quote: So the Ponchon–Savarit method is still a graphical method.
+- id: q07
+  name: Constant difference and McCabe-Thiele
+  type: true_false_question
+  points: 1
+  stem: |-
+    True or false: if the vertical distance between the vapour-enthalpy curve and the liquid-enthalpy curve stays constant as composition changes, so that \(\Delta H_{\text{vap}}\) does not vary with composition, then McCabe-Thiele can be a good approximation and Ponchon-Savarit is not needed.
+  correct: true
+  feedback: What matters is not how either curve moves on its own, but whether the difference between them changes.
+    A constant difference is exactly the case in which the constant-molar-flow approximation holds well.
+  source_quote: Because although the enthalpy changes, the enthalpy of vaporization, the difference between these
+    two lines, is fairly constant. So we don't necessarily need Ponchon–Savarit for this McCabe–Thiele to be very
+    good there.
+- id: q08
+  name: Name the point
+  type: short_answer_question
+  points: 1
+  stem: |-
+    The point at the distillate composition \(x_D\), at an enthalpy equal to the distillate enthalpy plus \(Q_C/D\), the condenser cooling per mole of distillate, is called a what point?
+  accepted_answers:
+  - difference point
+  - Difference point
+  - a difference point
+  feedback: |-
+    It is the upper difference point, written \(\Delta_D\). The lower one, \(\Delta_B\), sits at the bottoms composition at the bottoms enthalpy minus \(Q_B/B\).
+  source_quote: And this thing is referred to as a difference point. That's the difference point in the Ponchon–Savarit.
+- id: q09
+  name: The division step in the derivation
+  type: fill_in_multiple_blanks_question
+  points: 2
+  stem: Complete the sentence from the derivation. Dividing the [first] balance by the [second] balance cancels
+    the [third], leaving a ratio of enthalpy differences to composition differences.
+  blanks:
+    first:
+    - energy
+    second:
+    - material
+    - component material
+    - component
+    third:
+    - flows
+    - flow rates
+    - molar flow rates
+  feedback: The two balances are first each written as a flow multiplied by a difference. Dividing one by the other
+    removes the flows, which is the step that produces the leg ratio of the similar triangles.
+  source_quote: Because notice if we divide them, the liquid flows and the disluk flows cancel out on both sides.
+- id: q10
+  name: Effect of reflux ratio on the difference points
+  type: multiple_dropdowns_question
+  points: 2
+  stem: |-
+    As the reflux ratio \(R\) increases, with \(R \gt R_{\text{min}}\) throughout, the upper difference point moves [upper], the lower difference point moves [lower], and the number of stages needed [stages].
+  blanks:
+    upper:
+    - text: further up, away from the diagram
+      correct: true
+    - text: further down, toward the diagram
+    - text: sideways, to a new composition
+    lower:
+    - text: further down, away from the diagram
+      correct: true
+    - text: further up, toward the diagram
+    - text: sideways, to a new composition
+    stages:
+    - text: decreases
+      correct: true
+    - text: increases
+    - text: stays the same
+  feedback: |-
+    A higher reflux ratio means more vapour condensed per mole of distillate, so \(Q_C/D\) rises and the upper point moves up; more heat per mole of bottoms is supplied at the bottom, so the lower point moves down. Steeper construction lines then move the composition further at each stage.
+  source_quote: So let me ask you, what happens to that number if your reflux ratio is very high?
+- id: q11
+  name: Matching points and quantities
+  type: matching_question
+  points: 2
+  stem: Match each item from the lecture with its description.
+  matches:
+  - left: Upper difference point
+    right: At the distillate composition, at the distillate enthalpy plus the condenser cooling per mole of distillate
+  - left: Lower difference point
+    right: At the bottoms composition, at the bottoms enthalpy minus the reboiler heating per mole of bottoms
+  - left: Dashed line on the diagram
+    right: The equilibrium relation, giving the liquid composition in equilibrium with a vapour composition
+  - left: Feed stage
+    right: Where the construction switches from the upper difference point to the lower difference point
+  distractors:
+  - Where the vapour and liquid curves cross, so the enthalpy of vaporization is zero
+  - The stage at which the distillate is withdrawn from the column
+  feedback: Below the feed stage the material and energy balances are those of the stripping section, so the construction
+    lines are drawn from the lower difference point, not the upper one.
+  source_quote: You transition by putting in your feed stage. Once you put in your feed stage, everything below
+    that then now satisfies the material and energy balances associated with the stripping section.
+- id: q12
+  name: 'Numerical, exact with margin: condenser cooling per mole of distillate'
+  type: numerical_question
+  points: 2
+  stem: |-
+    A condenser removes \(Q_C = 1 \text{ MW}\) of cooling, that is \(1{,}000{,}000 \text{ J/s}\), while the distillate flow rate is \(D = 100 \text{ mol/s}\). Compute \(Q_C/D\), the condenser cooling per mole of distillate taken, in J/mol.
+  numerical_answers:
+  - exact: 10000
+    margin: 100
+  feedback: |-
+    \[Q_C/D = \frac{1{,}000{,}000 \text{ J/s}}{100 \text{ mol/s}} = 10{,}000 \text{ J/mol}\]
+    This quotient is the vertical distance from the distillate enthalpy up to the upper difference point.
+  source_quote: So QC over D ends up becoming what? That becomes the condenser cooling. The condenser cooling per
+    mole of distillate that you take out at the top.
+- id: q13
+  name: 'Numerical, range answer: enthalpy of vaporization'
+  type: numerical_question
+  points: 2
+  stem: |-
+    At a composition of 0.80 mole fraction of the more volatile component, a mixture has \(H_V = 34{,}000 \text{ J/mol}\) and \(H_L = 4{,}000 \text{ J/mol}\). Compute \(\Delta H_{\text{vap}}\) at that composition, in J/mol. Any answer in the accepted range is credited.
+  numerical_answers:
+  - start: 29500
+    end: 30500
+  feedback: |-
+    \[\Delta H_{\text{vap}} = H_V - H_L = 34{,}000 \text{ J/mol} - 4{,}000 \text{ J/mol} = 30{,}000 \text{ J/mol}\]
+  source_quote: At this point here, if I've got eighty mole percent x of component one and twenty mole percent of
+    component two, that vapor of that mixture is going to have an enthalpy with this value there.
+- id: q14
+  name: 'Calculated question: enthalpy of the upper difference point'
+  type: calculated_question
+  points: 2
+  stem: |-
+    The upper difference point sits at an enthalpy \(H_{\Delta D} = H_D + Q_C/D\). In this generated version, the distillate enthalpy is \(H_D = [hD] \text{ J/mol}\) and the condenser cooling per mole of distillate is \(Q_C/D = [qcd] \text{ J/mol}\). Compute \(H_{\Delta D}\), in J/mol.
+  variables:
+  - name: hD
+    min: 5000
+    max: 15000
+    scale: 0
+  - name: qcd
+    min: 5000
+    max: 30000
+    scale: 0
+  formulas:
+  - hD + qcd
+  formula_decimal_places: 0
+  answer_tolerance: 1%
+  feedback: |-
+    The condenser term is added for the upper point and subtracted at the bottom: the lower difference point sits at \(H_B - Q_B/B\), the bottoms enthalpy minus the reboiler heating per mole of bottoms.
+  source_quote: And I add some more to it. I add a QC over D. And so that's my difference point there
+- id: q15
+  name: Reading a local PNG image
+  type: multiple_choice_question
+  points: 1
+  stem: The image below is a local PNG enthalpy-composition diagram. At the marked composition, the green double-headed
+    arrow spans the vertical distance between the liquid-enthalpy curve and the vapour-enthalpy curve. What does
+    that distance represent?
+  image: assets/ponchon-savarit-enthalpy-composition.png
+  diagram_alt: PNG enthalpy-composition diagram with a blue vapour-enthalpy curve above a red liquid-enthalpy curve
+    and a green double-headed vertical arrow between them at a composition of 0.8
+  choices:
+  - text: The enthalpy of vaporization of the mixture at that composition
+    correct: true
+  - text: The condenser cooling per mole of distillate
+  - text: The sensible heat carried by the liquid from the feed stage
+  - text: The difference between the distillate and bottoms compositions
+  feedback: A vertical distance at one fixed composition is a difference of enthalpies at that composition, which
+    is the enthalpy needed to vaporize the mixture of that composition.
+  source_quote: Anywhere in the middle, that would be the enthalpy of vaporization of the mixture.
+- id: q16
+  name: 'SVG diagrams inside answer choices: very high reflux'
+  type: multiple_choice_question
+  points: 2
+  stem: |-
+    In the lecture sketch of very high reflux, the condenser cooling per mole of distillate is about four times the enthalpy of vaporization, written \(Q_C/D \approx 4 \, \Delta H_{\text{vap}}\). Which choice shows that case?
+  choices:
+  - text: 'Choice A: difference point far above the diagram, steep construction lines'
+    diagram_alt: Diagram with the difference point far above the enthalpy curves and steep construction lines crossing
+      the diagram
+    diagram_svg: |-
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" width="240" height="160">
+        <rect width="240" height="160" fill="#ffffff"/>
+        <line x1="25" y1="140" x2="220" y2="140" stroke="#0f172a" stroke-width="2"/>
+        <line x1="25" y1="140" x2="25" y2="10" stroke="#0f172a" stroke-width="2"/>
+        <path d="M 25 78 Q 120 70 220 62" fill="none" stroke="#1d4ed8" stroke-width="2"/>
+        <path d="M 25 112 Q 120 118 220 124" fill="none" stroke="#b91c1c" stroke-width="2"/>
+        <circle cx="185" cy="18" r="4" fill="#047857"/>
+        <text x="193" y="16" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#047857">Δ<tspan dy="3" font-size="9">D</tspan></text>
+        <line x1="185" y1="18" x2="105" y2="116" stroke="#047857" stroke-width="2"/>
+        <line x1="185" y1="18" x2="55" y2="114" stroke="#047857" stroke-width="2"/>
+        <text x="196" y="154" font-family="Arial, Helvetica, sans-serif" font-size="11" font-style="italic" fill="#0f172a">x, y</text>
+        <text x="6" y="24" font-family="Arial, Helvetica, sans-serif" font-size="11" font-style="italic" fill="#0f172a">H</text>
+      </svg>
+    correct: true
+  - text: 'Choice B: difference point just above the vapour curve, shallow construction lines'
+    diagram_alt: Diagram with the difference point just above the vapour-enthalpy curve and shallow construction
+      lines
+    diagram_svg: |-
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" width="240" height="160">
+        <rect width="240" height="160" fill="#ffffff"/>
+        <line x1="25" y1="140" x2="220" y2="140" stroke="#0f172a" stroke-width="2"/>
+        <line x1="25" y1="140" x2="25" y2="10" stroke="#0f172a" stroke-width="2"/>
+        <path d="M 25 78 Q 120 70 220 62" fill="none" stroke="#1d4ed8" stroke-width="2"/>
+        <path d="M 25 112 Q 120 118 220 124" fill="none" stroke="#b91c1c" stroke-width="2"/>
+        <circle cx="185" cy="52" r="4" fill="#047857"/>
+        <text x="193" y="50" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#047857">Δ<tspan dy="3" font-size="9">D</tspan></text>
+        <line x1="185" y1="52" x2="105" y2="116" stroke="#047857" stroke-width="2"/>
+        <line x1="185" y1="52" x2="140" y2="118" stroke="#047857" stroke-width="2"/>
+        <text x="196" y="154" font-family="Arial, Helvetica, sans-serif" font-size="11" font-style="italic" fill="#0f172a">x, y</text>
+        <text x="6" y="24" font-family="Arial, Helvetica, sans-serif" font-size="11" font-style="italic" fill="#0f172a">H</text>
+      </svg>
+  - text: 'Choice C: difference point below the liquid curve, construction lines fanning upward'
+    diagram_alt: Diagram with the difference point below the liquid-enthalpy curve and construction lines fanning
+      upward
+    diagram_svg: |-
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" width="240" height="160">
+        <rect width="240" height="160" fill="#ffffff"/>
+        <line x1="25" y1="140" x2="220" y2="140" stroke="#0f172a" stroke-width="2"/>
+        <line x1="25" y1="140" x2="25" y2="10" stroke="#0f172a" stroke-width="2"/>
+        <path d="M 25 78 Q 120 70 220 62" fill="none" stroke="#1d4ed8" stroke-width="2"/>
+        <path d="M 25 112 Q 120 118 220 124" fill="none" stroke="#b91c1c" stroke-width="2"/>
+        <circle cx="185" cy="134" r="4" fill="#047857"/>
+        <text x="193" y="132" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#047857">Δ<tspan dy="3" font-size="9">D</tspan></text>
+        <line x1="185" y1="134" x2="105" y2="74" stroke="#047857" stroke-width="2"/>
+        <line x1="185" y1="134" x2="55" y2="72" stroke="#047857" stroke-width="2"/>
+        <text x="196" y="154" font-family="Arial, Helvetica, sans-serif" font-size="11" font-style="italic" fill="#0f172a">x, y</text>
+        <text x="6" y="24" font-family="Arial, Helvetica, sans-serif" font-size="11" font-style="italic" fill="#0f172a">H</text>
+      </svg>
+  - text: 'Choice D: no difference point, stages stepped on the equilibrium curve alone'
+    diagram_alt: Diagram with the two enthalpy curves and a dashed equilibrium line but no difference point and
+      no construction lines
+    diagram_svg: |-
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" width="240" height="160">
+        <rect width="240" height="160" fill="#ffffff"/>
+        <line x1="25" y1="140" x2="220" y2="140" stroke="#0f172a" stroke-width="2"/>
+        <line x1="25" y1="140" x2="25" y2="10" stroke="#0f172a" stroke-width="2"/>
+        <path d="M 25 78 Q 120 70 220 62" fill="none" stroke="#1d4ed8" stroke-width="2"/>
+        <path d="M 25 112 Q 120 118 220 124" fill="none" stroke="#b91c1c" stroke-width="2"/>
+        <line x1="60" y1="76" x2="120" y2="116" stroke="#0f172a" stroke-width="2" stroke-dasharray="5 4"/>
+        <line x1="120" y1="72" x2="175" y2="120" stroke="#0f172a" stroke-width="2" stroke-dasharray="5 4"/>
+        <text x="196" y="154" font-family="Arial, Helvetica, sans-serif" font-size="11" font-style="italic" fill="#0f172a">x, y</text>
+        <text x="6" y="24" font-family="Arial, Helvetica, sans-serif" font-size="11" font-style="italic" fill="#0f172a">H</text>
+      </svg>
+  feedback: 'A very high reflux ratio needs a large condenser duty per mole of distillate, so the upper difference
+    point sits far above the diagram and the construction lines are steep: each stage then moves the composition
+    a long way, few stages are needed, and the passing compositions approach each other, the analogue of the 45-degree
+    line in McCabe-Thiele. Near minimum reflux the point sits close, the steps barely move, and at the pinch a construction
+    line lies on top of an equilibrium line so a stage makes no progress at all.'
+  source_quote: This thing looks like one, two, three, four, four times more. Why did you have to cool four times
+    more than the enthalpy of vaporization?
+- id: q17
+  name: Part II separator
+  type: text_only_question
+  points: 0
+  stem: Part II — Open responses. Questions q18 and q19 are graded manually. Answer in words, step by step, as the
+    homework requires.
+  source_quote: But this time around, let's pretend we have a very high reflux ratio. How is that observed on a
+    Ponchon–Savarit diagram?
+- id: q18
+  name: 'Essay: derivation and the two reflux extremes'
+  type: essay_question
+  points: 5
+  stem: 'Explain conceptually, in detail and step by step, in words: (a) how the overall, component and energy balances
+    around the top of the column lead to the upper difference point and to straight construction lines, including
+    the similar-triangles justification; (b) how the lower difference point is obtained at the reboiler, and why
+    it is a reboiler and not simply a boiler; and (c) what the diagram looks like at very high reflux and at reflux
+    close to minimum, including what a pinch is on this diagram.'
+  feedback: |-
+    A complete answer states \(V_{n+1} = L_n + D\) and the corresponding component and energy balances with no constant-flow assumption, divides the energy result by the material result so the flows cancel, places \(\Delta_D\) at \(x_D\) and \(H_D + Q_C/D\) and \(\Delta_B\) at \(x_B\) and \(H_B - Q_B/B\), and describes the far, steep, few-stage high-reflux case against the close, shallow, many-stage near-minimum case ending in a pinch.
+  source_quote: So the Ponchon–Savarit shows that if you take the ratio of the energy and the material balance,
+    you end up demonstrating that you have the legs of the two triangles that share the common point of the enthalpy
+    of the vapor and the vapor composition.
+- id: q19
+  name: 'File upload: the two reflux sketches'
+  type: file_upload_question
+  points: 5
+  stem: 'Upload a photo or PDF of two hand sketches on one page: (1) the Ponchon-Savarit diagram at very high reflux,
+    with both difference points placed far from the diagram and steep construction lines; and (2) the diagram at
+    reflux close to minimum, with the difference points close to the diagram and one construction line lying on
+    top of an equilibrium (tie) line at the pinch. Label the vapour-enthalpy curve, the liquid-enthalpy curve, both
+    difference points, and the direction of stepping in each sketch.'
+  feedback: In sketch (1) each stage should move the composition a long way; in sketch (2) the steps should barely
+    move, and the coincident construction and equilibrium lines should be visible at the pinch, where a stage makes
+    no progress in composition.
+  source_quote: And that's exactly what a pinch looks like on a Ponchon–Savarit diagram.

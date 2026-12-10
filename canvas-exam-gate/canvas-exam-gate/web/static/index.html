@@ -25,13 +25,12 @@
     <div class="status-pills" id="statusPills">
       <span class="pill pill-muted" id="pillUser">Not connected</span>
       <span class="pill pill-muted" id="pillCourse">No course selected</span>
-      <span class="pill pill-muted" id="pillIp">IP filter: unset</span>
     </div>
   </header>
 
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="setup">1. Setup &amp; Course</button>
-    <button class="tab" data-tab="create">2. Create Quiz (YAML)</button>
+    <button class="tab" data-tab="create">2. Create &amp; Edit Quiz</button>
     <button class="tab" data-tab="classroom">3. Classroom Open &amp; Seal</button>
     <button class="tab" data-tab="report">4. Audit &amp; Regrade</button>
   </nav>
@@ -68,74 +67,95 @@
         </div>
 
         <div class="card">
-          <h2>Active Course (Instructor / Grader)</h2>
-          <p class="help">Only active courses where you are enrolled as an instructor, TA, or grader appear here.</p>
+          <h2>Active Course</h2>
+          <p class="help">Choose your working course below. Use <strong>Manage My Courses</strong> to pin only the courses you actively teach or grade.</p>
+
           <label class="field">
-            <span>Select Course</span>
+            <span>Working Course</span>
             <select id="courseSelect">
               <option value="">Connect to Canvas first...</option>
             </select>
           </label>
           <div class="btn-row">
-            <button class="btn btn-primary" id="btnSelectCourse">Use Selected Course</button>
-            <button class="btn btn-secondary" id="btnRefreshCourses">Refresh List</button>
+            <button class="btn btn-secondary" id="btnToggleCourseManager">Manage My Courses</button>
+            <button class="btn btn-secondary" id="btnRefreshCourses">Refresh from Canvas</button>
           </div>
-          <hr class="soft-divider" />
-          <h3>Safe Exam Browser Config (Once per Semester)</h3>
-          <p class="help">Upload your encrypted <code>course_exam.seb</code> once to Canvas Files. Every quiz created will automatically link to it.</p>
-          <div id="sebStatus" class="inline-msg">No SEB file uploaded for this course yet.</div>
-          <div class="btn-row">
-            <input type="file" id="sebFileInput" accept=".seb" />
-            <button class="btn btn-secondary" id="btnUploadSeb">Upload .seb to Canvas</button>
-          </div>
-        </div>
-      </div>
 
-      <div class="card mt-16">
-        <h2>Campus IP Filter (Auto-Detect &amp; Save)</h2>
-        <p class="help">Run this once while connected to campus Wi-Fi or ethernet. It saves to <code>config.json</code> so you don't need to repeat it, and you can replace it anytime.</p>
-        <div class="ip-row">
-          <button class="btn btn-secondary" id="btnDetectIp">Auto-Detect Current IP</button>
-          <input type="text" id="campusIpInput" placeholder="e.g., 129.137.42.0/24" />
-          <button class="btn btn-primary" id="btnSaveIp">Save IP Filter</button>
+          <div id="courseManagerPanel" class="course-manager hidden">
+            <div class="course-manager-head">
+              <strong id="courseManagerCount">Select active courses</strong>
+              <input type="text" id="courseSearchInput" placeholder="Filter by name, code, or term..." />
+            </div>
+            <div id="courseChecklist" class="course-checklist"></div>
+            <div class="btn-row" style="margin-top:10px;">
+              <button class="btn btn-primary" id="btnSavePinnedCourses">Save Selected Courses as Defaults</button>
+              <button class="btn btn-secondary" id="btnCloseCourseManager">Close</button>
+            </div>
+          </div>
+
+          <hr class="soft-divider" />
+
+          <h3>Safe Exam Browser (Automatic Per Quiz)</h3>
+          <div id="sebStatus" class="result-box" style="margin-top:0; margin-bottom:12px;">
+            <strong>Auto-Generated Per Quiz:</strong> Every quiz pushed to Canvas automatically generates and uploads <code>&lt;course&gt;_&lt;quiz&gt;.seb</code> pointing directly to that quiz (no SEB Configuration Tool or Admin Password needed).
+          </div>
+
+          <div class="custom-code-row" style="margin-bottom:10px;">
+            <input type="text" id="sebQuitPasswordInput" placeholder="Optional SEB Quit Password (blank = students quit freely)" />
+            <button class="btn btn-secondary" id="btnSaveSebSettings">Save</button>
+          </div>
+
+          <details class="hint-box">
+            <summary>Advanced: Upload custom .seb template override</summary>
+            <div style="margin-top:8px;">
+              <div id="sebStartUrlBox" class="seb-url-box hidden">
+                <div class="seb-url-label">Course Quizzes URL (for manual SEB Config Tool use)</div>
+                <div class="seb-url-row">
+                  <code id="sebStartUrlText"></code>
+                  <button class="btn btn-secondary btn-sm" id="btnCopySebUrl">Copy URL</button>
+                </div>
+              </div>
+              <p class="help">Only needed if you want to override the built-in BYOD template with your own <code>.seb</code> file.</p>
+              <div class="btn-row">
+                <input type="file" id="sebFileInput" accept=".seb" />
+                <button class="btn btn-secondary btn-sm" id="btnUploadSeb">Upload Custom .seb</button>
+                <button class="btn btn-secondary btn-sm hidden" id="btnClearCustomSeb">Revert to Auto-Generate</button>
+              </div>
+            </div>
+          </details>
         </div>
-        <div id="ipSuggestions" class="ip-suggestions hidden"></div>
-        <div id="ipFeedback" class="inline-msg"></div>
       </div>
     </section>
 
-    <!-- TAB 2: CREATE QUIZ -->
+    <!-- TAB 2: CREATE & VISUALLY EDIT QUIZ -->
     <section id="tab-create" class="panel">
       <div class="card">
         <div class="card-header-row">
           <div>
-            <h2>Load or Paste Quiz YAML</h2>
-            <p class="help">Supports all 12 Canvas Classic Quiz question types, LaTeX equations in stems &amp; choices, and PNG/SVG diagrams.</p>
+            <h2>Import, Edit &amp; Push Quiz (.zip or .yaml)</h2>
+            <p class="help">Import a <code>.zip</code> bundle or <code>.yaml</code> file, edit quiz settings and questions directly in the visual preview below, save/download the updated file, and push to Canvas.</p>
           </div>
           <div class="btn-row">
             <select id="localYamlSelect" class="compact-select">
               <option value="">Load from quizzes/ folder...</option>
             </select>
             <label class="btn btn-secondary file-btn">
-              Import .yaml File
-              <input type="file" id="yamlFileInput" accept=".yaml,.yml" hidden />
+              Import .zip or .yaml
+              <input type="file" id="yamlFileInput" accept=".zip,.yaml,.yml" hidden />
             </label>
           </div>
         </div>
 
-        <textarea id="yamlEditor" rows="16" spellcheck="false" placeholder="Paste your YAML quiz here (or load quizzes/example_thermo_quiz.yaml)..."></textarea>
+        <div id="bundleStatusBanner" class="result-box hidden" style="margin-top:0; margin-bottom:10px;"></div>
 
         <div class="create-controls">
           <label class="field inline-field">
             <span>Quiz Slug (optional)</span>
             <input type="text" id="quizSlugInput" placeholder="e.g., lecture_08" />
           </label>
-          <label class="checkbox-field">
-            <input type="checkbox" id="useIpFilterCheck" checked />
-            <span>Apply saved Campus IP filter (uncheck for home dry run)</span>
-          </label>
           <div class="btn-row">
-            <button class="btn btn-secondary" id="btnValidateYaml">Validate &amp; Preview</button>
+            <button class="btn btn-secondary" id="btnSaveQuizLocal" disabled>Save Locally</button>
+            <button class="btn btn-secondary" id="btnExportQuiz" disabled>Download .zip / .yaml</button>
             <button class="btn btn-primary" id="btnCreateQuiz">Push Unpublished Quiz to Canvas</button>
           </div>
         </div>
@@ -144,10 +164,82 @@
         <div id="createResultBox" class="result-box hidden"></div>
       </div>
 
+      <!-- QUIZ SETTINGS EDITOR -->
+      <div id="quizSettingsCard" class="card mt-16 hidden">
+        <div class="card-header-row">
+          <div>
+            <h2>Quiz Settings</h2>
+            <p class="help">Edit quiz-level metadata and Canvas options. Changes sync automatically to the YAML file.</p>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="btnApplySettings">Apply Settings</button>
+        </div>
+
+        <div class="settings-grid">
+          <label class="field span-2">
+            <span>Quiz Title</span>
+            <input type="text" id="setQuizTitle" placeholder="Exam / Quiz Title" />
+          </label>
+          <label class="field">
+            <span>Quiz Type</span>
+            <select id="setQuizType">
+              <option value="assignment">Graded Quiz (assignment)</option>
+              <option value="practice_quiz">Practice Quiz (practice_quiz)</option>
+              <option value="graded_survey">Graded Survey (graded_survey)</option>
+              <option value="survey">Ungraded Survey (survey)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Time Limit (minutes, blank = none)</span>
+            <input type="number" id="setTimeLimit" min="0" step="1" placeholder="e.g., 50" />
+          </label>
+          <label class="field">
+            <span>Allowed Attempts (-1 = unlimited)</span>
+            <input type="number" id="setAllowedAttempts" min="-1" step="1" value="1" />
+          </label>
+          <label class="field">
+            <span>Hide Results</span>
+            <select id="setHideResults">
+              <option value="">Always show responses</option>
+              <option value="until_after_last_attempt">Until after last attempt</option>
+              <option value="always">Always hide</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="settings-checks">
+          <label class="checkbox-field"><input type="checkbox" id="setShuffleAnswers" /> <span>Shuffle answers</span></label>
+          <label class="checkbox-field"><input type="checkbox" id="setShowCorrect" /> <span>Show correct answers</span></label>
+          <label class="checkbox-field"><input type="checkbox" id="setOneAtATime" /> <span>One question at a time</span></label>
+          <label class="checkbox-field"><input type="checkbox" id="setCantGoBack" /> <span>Lock questions after answering</span></label>
+        </div>
+
+        <details class="hint-box mt-12">
+          <summary>Quiz Instructions / Description</summary>
+          <textarea id="setQuizDescription" rows="3" style="margin-top:8px;" placeholder="Instructions shown to students before starting the quiz..."></textarea>
+        </details>
+      </div>
+
+      <!-- VISUAL PREVIEW & QUESTION EDITOR -->
       <div id="yamlPreviewCard" class="card mt-16 hidden">
-        <h2>Question Preview (MathJax + Diagrams)</h2>
+        <div class="card-header-row">
+          <div>
+            <h2>Quiz Preview &amp; Visual Editor</h2>
+            <p class="help" id="previewSummaryLine">Toggle questions on or off, edit points inline, click <strong>Edit</strong> on any question to change stems/choices/answers, or reorder with ↑/↓.</p>
+          </div>
+        </div>
         <div id="yamlPreviewList"></div>
       </div>
+
+      <!-- RAW YAML (COLLAPSIBLE ADVANCED) -->
+      <details id="rawYamlDetails" class="card mt-16 raw-yaml-details">
+        <summary><strong>Raw YAML Source (Advanced)</strong> — click to view, paste, or edit raw YAML directly</summary>
+        <div style="margin-top:12px;">
+          <textarea id="yamlEditor" rows="16" spellcheck="false" placeholder="Import a .zip quiz bundle (quiz.yaml + assets/), import a .yaml file, or paste YAML here..."></textarea>
+          <div class="btn-row" style="margin-top:10px;">
+            <button class="btn btn-secondary" id="btnValidateYaml">Validate &amp; Reload Preview from YAML</button>
+          </div>
+        </div>
+      </details>
     </section>
 
     <!-- TAB 3: CLASSROOM OPEN & SEAL -->
@@ -156,7 +248,7 @@
         <div class="card-header-row">
           <div>
             <h2>Live Classroom Exam Control</h2>
-            <p class="help">1) Confirm students are inside SEB on the Quizzes page. 2) Click <strong>Open Exam</strong> and project the code. 3) Watch the live counter and click <strong>Seal Exam</strong> once everyone starts.</p>
+            <p class="help">1) Confirm students are inside SEB on the Quizzes page. 2) Click <strong>Open Exam</strong> to publish with an automatic 4-digit code. 3) Click <strong>Rotate Code / Seal</strong> to lock out the old code and generate a fresh 4-digit code for latecomers (existing students are never interrupted).</p>
           </div>
           <button class="btn btn-secondary" id="btnRefreshStates">Refresh Quizzes</button>
         </div>
@@ -178,25 +270,29 @@
 
           <div class="live-grid">
             <div class="metric-card">
-              <div class="metric-label">Current Access Code</div>
+              <div class="metric-label" id="liveCodeLabel">Current 4-Digit Access Code</div>
               <div class="metric-value code-font" id="liveAccessCode">—</div>
+              <div class="prev-codes hidden" id="livePrevCodes"></div>
               <div class="custom-code-row">
-                <input type="text" id="customCodeInput" placeholder="Optional custom code (blank = auto)" />
+                <input type="text" id="customCodeInput" placeholder="Optional custom code (blank = auto 4-digit)" />
                 <button class="btn btn-success" id="btnOpenExam">Open Exam</button>
               </div>
             </div>
 
             <div class="metric-card">
-              <div class="metric-label">Students Started (Live)</div>
-              <div class="metric-value" id="liveCounterValue">0 / 0</div>
-              <div class="progress-bar"><div class="progress-fill" id="liveProgressFill"></div></div>
+              <div class="metric-label-row">
+                <span class="metric-label">Students Started (Live)</span>
+                <button class="btn btn-secondary btn-sm" id="btnPollNow">Refresh Now</button>
+              </div>
+              <div class="metric-value" id="liveCounterValue">0</div>
               <div class="metric-sub" id="liveCounterSub">Click Open or Refresh to poll Canvas</div>
+              <div class="metric-sub" id="livePolledAt" style="font-size:0.75rem;margin-top:4px;"></div>
             </div>
 
             <div class="metric-card">
-              <div class="metric-label">Lock Out Late / Remote Logins</div>
-              <p class="help">Rotates the access code to a random 16-char hex string. Students already taking the quiz are <strong>not</strong> interrupted.</p>
-              <button class="btn btn-danger btn-lg" id="btnSealExam">SEAL EXAM NOW</button>
+              <div class="metric-label">Rotate Code / Seal Exam</div>
+              <p class="help">Immediately rotates the Canvas access code to a <strong>new 4-digit code</strong>. Students already taking the quiz are <strong>not</strong> affected. Projector Mode hides the code; give the new code to latecomers in person.</p>
+              <button class="btn btn-danger btn-lg" id="btnSealExam">ROTATE CODE / SEAL</button>
             </div>
           </div>
         </div>
@@ -209,7 +305,7 @@
         <div class="card-header-row">
           <div>
             <h2>Post-Exam Audit &amp; Regrade Workbench</h2>
-            <p class="help">Inspect item accuracy, check tab-switch flags, and preview any dropped questions, newly accepted choices, or curves before touching the Gradebook.</p>
+            <p class="help">Inspect item accuracy, check tab-switch flags, and preview any dropped questions, newly accepted choices (with rendered equations), or curves before touching the Gradebook.</p>
           </div>
           <div class="btn-row">
             <select id="reportQuizSelect" class="compact-select">
@@ -233,7 +329,7 @@
 
           <div class="mt-16">
             <h3>Item Analysis &amp; Question Adjustments</h3>
-            <p class="help">Questions below 50% accuracy are highlighted. Check <em>Drop</em> to give full credit, or select an additional choice to accept as correct.</p>
+            <p class="help">Questions below 50% accuracy are highlighted. Check <em>Drop</em> to give full credit, or check one or more additional choices to accept as correct (equations render with MathJax).</p>
             <table class="data-table" id="itemAnalysisTable">
               <thead>
                 <tr>
@@ -242,7 +338,7 @@
                   <th>Pts</th>
                   <th>Accuracy</th>
                   <th>Drop Q?</th>
-                  <th>Accept Additional Choice</th>
+                  <th>Accept Additional Choice(s)</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -293,12 +389,11 @@
       <div class="proj-label" id="projStatusLabel">ENTER ACCESS CODE IN SAFE EXAM BROWSER</div>
       <div class="proj-code" id="projCode">—</div>
       <div class="proj-counter-wrap">
-        <div class="proj-counter" id="projCounter">0 / 0 students started</div>
-        <div class="proj-bar"><div class="proj-bar-fill" id="projBarFill"></div></div>
+        <div class="proj-counter" id="projCounter">0 students started</div>
       </div>
     </div>
     <div class="projector-bottom">
-      <button class="btn btn-danger btn-xl" id="btnProjSeal">SEAL EXAM NOW</button>
+      <button class="btn btn-danger btn-xl" id="btnProjSeal">ROTATE CODE / SEAL</button>
     </div>
   </div>
 

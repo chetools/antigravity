@@ -11,14 +11,14 @@ No web server, no database, no LTI keys, and no Canvas IT tickets required.
    - **Windows:** `Launch_Windows.bat`
    - **macOS:** `Launch_macOS.command` *(first time: right-click → Open if macOS asks)*
    - **Linux:** `./launch_linux.sh`
-3. Your browser opens automatically to `http://127.0.0.1:8765`.
+3. Google Chrome opens automatically to `http://127.0.0.1:8765` (falls back to your default browser if Chrome isn't installed).
 4. **First-time Setup (Tab 1):**
    - Enter your Canvas Base URL and Personal API Token (saved locally to `config.json`, which is gitignored).
-   - Pick your active course from the scanned list of courses where you are an instructor, TA, or grader.
-   - Click **Auto-Detect Current IP** while on campus and save your CIDR filter to `config.json`.
+   - Click **Manage My Courses**, filter/check only the courses you actively teach or grade, and save them as your editable defaults.
+   - Select your working course — its exact **SEB Start URL** (`https://<canvas>/courses/<course_id>/quizzes`) appears with a one-click **Copy URL** button for SEB Configuration Tool.
    - Upload your once-per-semester `course_exam.seb` file to Canvas Files.
 
-## Four-Phase Classroom Workflow
+## Classroom Workflow
 
 1. **Before Class (Tab 2 — Create Quiz):** Load or paste a `.yaml` quiz file (generated interactively from your lecture transcript using the bundled Muse Wonder skill in `muse-skill/canvas-transcript-quiz/`). Validate & preview MathJax equations and diagrams, then push the unpublished quiz to Canvas.
 2. **During Class (Tab 3 — Open & Seal):**
@@ -31,12 +31,9 @@ No web server, no database, no LTI keys, and no Canvas IT tickets required.
 
 ## CLI Parity
 
-Power users can run the exact same workflow from a terminal:
-
 ```bash
 python exam_cli.py serve
 python exam_cli.py courses
-python exam_cli.py detect-ip --save
 python exam_cli.py create quizzes/example_thermo_quiz.yaml
 python exam_cli.py open lecture_08_example
 python exam_cli.py seal lecture_08_example

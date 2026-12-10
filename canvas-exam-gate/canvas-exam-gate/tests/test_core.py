@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sys
 import tempfile
 import unittest
@@ -12,8 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.config import AppConfig, load_config, save_config
-from core.ip_detect import validate_ip_filter
-from core.math_and_media import lint_math_and_media, sanitize_canvas_math, svg_asset_key
+from core.math_and_media import lint_math_and_media, sanitize_canvas_math
 from core.quiz_schema import (
     build_canvas_question_payload,
     build_canvas_quiz_payload,
@@ -24,32 +22,29 @@ from core.quiz_schema import (
 from core.regrade import compute_regrade_dry_run
 
 
-class TestConfigAndIp(unittest.TestCase):
-    def test_portable_config_roundtrip_and_masking(self) -> None:
+class TestConfigAndPinnedCourses(unittest.TestCase):
+    def test_portable_config_roundtrip_pinned_courses_and_seb_url(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
             cfg = AppConfig(
                 canvas_base_url="canvas.example.edu/",
                 canvas_api_token="1234567890abcdef1234",
                 active_course_id=42,
-                campus_ip_filter="129.137.42.0/24",
+                pinned_courses=[{"id": 42, "name": "Thermodynamics", "course_code": "CHE-301"}],
             )
             save_config(cfg, path)
             loaded = load_config(path)
             self.assertEqual(loaded.canvas_base_url, "https://canvas.example.edu")
             self.assertEqual(loaded.active_course_id, 42)
+            self.assertEqual(len(loaded.pinned_courses), 1)
+            self.assertEqual(
+                loaded.seb_start_url(),
+                "https://canvas.example.edu/courses/42/quizzes",
+            )
             pub = loaded.to_public_dict()
             self.assertNotIn("canvas_api_token", pub)
             self.assertTrue(pub["has_token"])
-            self.assertIn("1234", pub["canvas_api_token_masked"])
-
-    def test_ip_filter_validation(self) -> None:
-        ok, _ = validate_ip_filter("129.137.42.0/24")
-        self.assertTrue(ok)
-        ok_multi, _ = validate_ip_filter("129.137.42.0/24, 10.0.0.1/32")
-        self.assertTrue(ok_multi)
-        bad, _ = validate_ip_filter("not-an-ip/99")
-        self.assertFalse(bad)
+            self.assertEqual(pub["seb_start_url"], "https://canvas.example.edu/courses/42/quizzes")
 
 
 class TestMathAndMedia(unittest.TestCase):
@@ -57,12 +52,11 @@ class TestMathAndMedia(unittest.TestCase):
         raw = r"Cost is $50, and efficiency satisfies $0 < \eta <= 1$ with $$w = q_H - q_C$$."
         clean = sanitize_canvas_math(raw)
         self.assertIn("$50", clean)
-        self.assertIn(r"\(0 \lt  \eta \le  1\)" if False else r"\lt ", clean)
+        self.assertIn(r"\lt ", clean)
         self.assertIn(r"\[w = q_H - q_C\]", clean)
         self.assertNotIn("$$", clean)
 
     def test_lint_catches_control_chars_from_yaml_double_quotes(self) -> None:
-        # Simulate YAML double-quoted "\frac" -> "\x0crac"
         warns = lint_math_and_media("Value is \x0crac{1}{2}", "Q1.stem")
         self.assertTrue(any("control character" in w for w in warns))
 
@@ -85,7 +79,7 @@ class TestQuizSchemaAllTypes(unittest.TestCase):
 
         def fake_upload_bytes(name: str, content: bytes, ctype: str) -> str:
             uploaded_names.append(name)
-            return f"https://canvas.example.edu/courses/1/files/999/preview"
+            return "https://canvas.example.edu/courses/1/files/999/preview"
 
         q1 = build_canvas_question_payload(
             data["questions"][0],
@@ -97,7 +91,6 @@ class TestQuizSchemaAllTypes(unittest.TestCase):
         self.assertEqual(q1["question_type"], "multiple_choice_question")
         self.assertIn("/courses/1/files/999/preview", q1["question_text"])
         self.assertEqual(len(uploaded_names), 1)
-        # Choices with equations must use answer_html
         self.assertIn("answer_html", q1["answers"][0])
         self.assertEqual(q1["answers"][0]["answer_weight"], 100)
 
@@ -167,9 +160,10 @@ questions:
             self.assertIn("question_type", payload)
 
         quiz_payload = build_canvas_quiz_payload(
-            data, ip_filter="10.0.0.0/24", access_code="abc", seb_download_url="https://canvas.example.edu/seb"
+            data, access_code="abc", seb_download_url="https://canvas.example.edu/seb"
         )
         self.assertFalse(quiz_payload["published"])
+        self.assertNotIn("ip_filter", quiz_payload)
         self.assertIn("Safe Exam Browser Required", quiz_payload["description"])
 
 
@@ -211,10 +205,8 @@ class TestRegradeDryRun(unittest.TestCase):
             cap_at_max=True,
         )
         by_name = {r["name"]: r for r in diff["rows"]}
-        # Alice: 6 + 2 (drop 101) + 2 (accept Option B) + 0.5 = 10.5 -> capped at 10.0
         self.assertEqual(by_name["Alice"]["new_score"], 10.0)
         self.assertEqual(by_name["Alice"]["delta"], 4.0)
-        # Bob: already 10.0, capped at 10.0
         self.assertEqual(by_name["Bob"]["new_score"], 10.0)
         self.assertFalse(by_name["Bob"]["changed"])
 

@@ -1,4 +1,4 @@
-"""Local quiz lifecycle state manager (.state/<slug>.json) and access-code generator."""
+"""Local quiz lifecycle state manager (.state/<slug>.json) and 4-digit access-code generator."""
 
 from __future__ import annotations
 
@@ -11,34 +11,29 @@ from typing import Any, Dict, List, Optional
 
 from .config import STATE_DIR, ensure_dirs
 
-# Unambiguous, easy-to-type engineering/science words for classroom access codes
-CODE_WORDS = [
-    "carnot", "rankine", "kelvin", "joule", "gibbs", "helmholtz", "enthalpy",
-    "entropy", "fugacity", "newton", "euler", "fourier", "laplace", "fick",
-    "reynolds", "nusselt", "prandtl", "bernoulli", "darcy", "arrhenius",
-    "raoult", "henry", "antoine", "peng", "soave", "clausius", "boyle",
-    "charles", "dalton", "pascal", "stokes", "navier", "biot", "peclet",
-    "sherwood", "schmidt", "grashof", "mach", "weber", "froude", "thiele",
-    "damkohler", "langmuir", "zeolite", "cryogen", "turbine", "nozzle",
-    "reactor", "column", "reboiler", "condenser", "exchanger", "separator",
-]
-
 
 def slugify(name: str) -> str:
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", name.strip().lower()).strip("_")
     return slug or "quiz"
 
 
-def generate_classroom_code() -> str:
-    """Generate a short, easy-to-project classroom access code like 'carnot-42'."""
-    word = secrets.choice(CODE_WORDS)
-    num = secrets.randbelow(90) + 10  # 10..99
-    return f"{word}-{num}"
+def generate_four_digit_code(exclude: Optional[str] = None) -> str:
+    """Generate a random 4-digit numeric access code (1000-9999), distinct from `exclude`."""
+    for _ in range(32):
+        code = str(secrets.randbelow(9000) + 1000)
+        if code != (exclude or "").strip():
+            return code
+    return str(secrets.randbelow(9000) + 1000)
 
 
-def generate_seal_code() -> str:
-    """Generate a 16-character random hex string to seal the quiz."""
-    return secrets.token_hex(8)
+def generate_classroom_code(exclude: Optional[str] = None) -> str:
+    """Generate a 4-digit numeric classroom access code (e.g., '4827')."""
+    return generate_four_digit_code(exclude=exclude)
+
+
+def generate_seal_code(exclude: Optional[str] = None) -> str:
+    """Generate a fresh 4-digit numeric code when rotating/sealing the exam (usable for latecomers)."""
+    return generate_four_digit_code(exclude=exclude)
 
 
 def state_path_for(slug: str, state_dir: Path = STATE_DIR) -> Path:

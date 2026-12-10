@@ -1,26 +1,15 @@
 """YAML quiz schema parser, validator, and Canvas Classic Quiz API serializer.
 
-Supports all 12 Canvas Classic Quiz question types and rich equations/diagrams
-in both question stems and answer choices:
-- multiple_choice_question (alias: mcq, multiple_choice)
-- true_false_question (alias: tf, true_false)
-- multiple_answers_question (alias: multi_select, multiple_answers)
-- short_answer_question (alias: short_answer, fill_in_blank)
-- fill_in_multiple_blanks_question (alias: fill_in_multiple_blanks)
-- multiple_dropdowns_question (alias: multiple_dropdowns)
-- matching_question (alias: matching)
-- numerical_question (alias: numerical)
-- calculated_question (alias: calculated, formula)
-- essay_question (alias: essay)
-- file_upload_question (alias: file_upload)
-- text_only_question (alias: text_only)
+Supports all 12 Canvas Classic Quiz question types and rich equations, diagrams,
+and multimedia (PNG/JPG/WebP/SVG images, MP3/WAV audio, MP4/WebM video, PDF/CSV
+attachments) in both question stems and answer choices.
 """
 
 from __future__ import annotations
 
 import html
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional
 
 import yaml
 
@@ -28,6 +17,7 @@ from .math_and_media import (
     contains_rich_html_or_math,
     format_text_to_canvas_html,
     lint_math_and_media,
+    resolve_local_media_path,
     strip_html_for_plain_fallback,
     svg_asset_key,
 )
@@ -94,12 +84,52 @@ def parse_quiz_yaml(yaml_text: str) -> Dict[str, Any]:
     return data
 
 
-def extract_inline_svgs(quiz_data: Dict[str, Any]) -> List[Dict[str, str]]:
-    """Collect all inline `diagram_svg` blocks across questions and choices.
+def _extract_media_entries(obj: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Collect normalized media entries ({path, kind, alt}) from a question or choice dict."""
+    entries: List[Dict[str, str]] = []
+    for key, kind in (
+        ("image", "image"),
+        ("audio", "audio"),
+        ("video", "video"),
+        ("attachment", "file"),
+        ("file", "file"),
+    ):
+        val = obj.get(key)
+        if isinstance(val, str) and val.strip():
+            entries.append(
+                {
+                    "path": val.strip(),
+                    "kind": kind,
+                    "alt": str(obj.get("diagram_alt") or obj.get("image_alt") or obj.get("alt") or ""),
+                }
+            )
+    raw_media = obj.get("media")
+    if isinstance(raw_media, str) and raw_media.strip():
+        entries.append({"path": raw_media.strip(), "kind": "media", "alt": str(obj.get("alt") or "")})
+    elif isinstance(raw_media, list):
+        for item in raw_media:
+            if isinstance(item, str) and item.strip():
+                entries.append({"path": item.strip(), "kind": "media", "alt": ""})
+            elif isinstance(item, dict) and item.get("path"):
+                entries.append(
+                    {
+                        "path": str(item["path"]).strip(),
+                        "kind": str(item.get("type") or item.get("kind") or "media"),
+                        "alt": str(item.get("alt") or item.get("label") or ""),
+                    }
+                )
+    return entries
 
-    Returns list of `{key, svg, alt}` so the browser Web UI can rasterize each SVG
-    to a high-DPI PNG via HTML5 <canvas> before uploading to Canvas Files.
-    """
+
+def is_question_included(q: Dict[str, Any]) -> bool:
+    """Return True unless a question has been toggled off (`included: false`)."""
+    if not isinstance(q, dict):
+        return True
+    return q.get("included", True) is not False
+
+
+def extract_inline_svgs(quiz_data: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Collect all inline `diagram_svg` blocks across questions and choices."""
     seen: Dict[str, Dict[str, str]] = {}
 
     def _add(svg_code: Any, alt: str = "diagram") -> None:
@@ -109,7 +139,7 @@ def extract_inline_svgs(quiz_data: Dict[str, Any]) -> List[Dict[str, str]]:
                 seen[key] = {"key": key, "svg": svg_code.strip(), "alt": alt}
 
     for qi, q in enumerate(quiz_data.get("questions", []), start=1):
-        if not isinstance(q, dict):
+        if not isinstance(q, dict) or not is_question_included(q):
             continue
         _add(q.get("diagram_svg"), q.get("diagram_alt") or f"Question {qi} diagram")
         for ci, ch in enumerate(q.get("choices", []) or [], start=1):
@@ -123,10 +153,7 @@ def extract_inline_svgs(quiz_data: Dict[str, Any]) -> List[Dict[str, str]]:
 
 
 def validate_quiz_data(quiz_data: Dict[str, Any], base_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Validate quiz structure, question types, math safety, and media references.
-
-    Returns `{valid: bool, errors: [...], warnings: [...], summary: {...}, inline_svgs: [...]}`.
-    """
+    """Validate quiz structure, question types, math safety, and media references."""
     errors: List[str] = []
     warnings: List[str] = []
 
@@ -140,7 +167,22 @@ def validate_quiz_data(quiz_data: Dict[str, Any], base_dir: Optional[Path] = Non
 
     questions = quiz_data.get("questions", [])
     total_points = 0.0
+    included_count = 0
+    excluded_count = 0
     type_counts: Dict[str, int] = {}
+
+    def _check_media_refs(obj: Dict[str, Any], label: str) -> None:
+        if not base_dir:
+            return
+        for m in _extract_media_entries(obj):
+            ref = m["path"]
+            if ref.startswith(("http://", "https://", "/courses/", "data:")):
+                continue
+            if not resolve_local_media_path(ref, base_dir):
+                errors.append(
+                    f"{label}: Referenced media file not found: '{ref}'. "
+                    f"(Bundle quiz.yaml + {ref} together in a .zip file and import the .zip!)"
+                )
 
     for idx, q in enumerate(questions, start=1):
         prefix = f"Q{idx}"
@@ -154,9 +196,14 @@ def validate_quiz_data(quiz_data: Dict[str, Any], base_dir: Optional[Path] = Non
             errors.append(f"{prefix}: {exc}")
             continue
 
-        type_counts[qtype] = type_counts.get(qtype, 0) + 1
-        pts = float(q.get("points", 0 if qtype == "text_only_question" else 1))
-        total_points += pts
+        included = is_question_included(q)
+        if included:
+            included_count += 1
+            type_counts[qtype] = type_counts.get(qtype, 0) + 1
+            pts = float(q.get("points", 0 if qtype == "text_only_question" else 1))
+            total_points += pts
+        else:
+            excluded_count += 1
 
         stem = str(q.get("stem", "") or q.get("question_text", "")).strip()
         if not stem:
@@ -164,13 +211,8 @@ def validate_quiz_data(quiz_data: Dict[str, Any], base_dir: Optional[Path] = Non
         else:
             warnings.extend(lint_math_and_media(stem, f"{prefix}.stem"))
 
-        if q.get("image") and base_dir:
-            img_ref = str(q["image"]).strip()
-            if not img_ref.startswith(("http://", "https://", "/courses/", "data:")):
-                if not (base_dir / img_ref).exists():
-                    errors.append(f"{prefix}: Referenced image not found: '{img_ref}'.")
+        _check_media_refs(q, prefix)
 
-        # Type-specific validation
         if qtype == "multiple_choice_question":
             choices = q.get("choices") or []
             if len(choices) < 2:
@@ -184,6 +226,8 @@ def validate_quiz_data(quiz_data: Dict[str, Any], base_dir: Optional[Path] = Non
             for c_idx, ch in enumerate(choices):
                 ch_text = ch if isinstance(ch, str) else str(ch.get("text", "") or ch.get("html", ""))
                 warnings.extend(lint_math_and_media(ch_text, f"{prefix}.choices[{c_idx}]"))
+                if isinstance(ch, dict):
+                    _check_media_refs(ch, f"{prefix}.choices[{c_idx}]")
 
         elif qtype == "true_false_question":
             if "correct" not in q and "correct_answer" not in q:
@@ -200,6 +244,8 @@ def validate_quiz_data(quiz_data: Dict[str, Any], base_dir: Optional[Path] = Non
             for c_idx, ch in enumerate(choices):
                 ch_text = ch if isinstance(ch, str) else str(ch.get("text", "") or ch.get("html", ""))
                 warnings.extend(lint_math_and_media(ch_text, f"{prefix}.choices[{c_idx}]"))
+                if isinstance(ch, dict):
+                    _check_media_refs(ch, f"{prefix}.choices[{c_idx}]")
 
         elif qtype == "short_answer_question":
             accepted = q.get("accepted_answers") or q.get("answers") or []
@@ -229,10 +275,12 @@ def validate_quiz_data(quiz_data: Dict[str, Any], base_dir: Optional[Path] = Non
             if not q.get("formulas") or not q.get("variables"):
                 errors.append(f"{prefix} (Calculated): Requires 'variables' and 'formulas'.")
 
-        # Lint feedback fields if present
         for fb_key in ("feedback", "correct_feedback", "incorrect_feedback"):
             if q.get(fb_key):
                 warnings.extend(lint_math_and_media(str(q[fb_key]), f"{prefix}.{fb_key}"))
+
+    if questions and included_count == 0:
+        errors.append("At least one question must be toggled ON (included) to push to Canvas.")
 
     svgs = extract_inline_svgs(quiz_data)
     return {
@@ -243,7 +291,9 @@ def validate_quiz_data(quiz_data: Dict[str, Any], base_dir: Optional[Path] = Non
         "summary": {
             "title": title,
             "quiz_type": quiz_type,
-            "question_count": len(questions),
+            "question_count": included_count,
+            "total_question_count": len(questions),
+            "excluded_count": excluded_count,
             "total_points": round(total_points, 2),
             "time_limit": quiz_data.get("time_limit"),
             "type_counts": type_counts,
@@ -254,16 +304,17 @@ def validate_quiz_data(quiz_data: Dict[str, Any], base_dir: Optional[Path] = Non
 
 def _render_block_with_media(
     text: str,
-    image_ref: Optional[str],
-    image_alt: Optional[str],
+    media_entries: List[Dict[str, str]],
     diagram_svg: Optional[str],
+    diagram_alt: Optional[str],
     base_dir: Path,
-    upload_fn: Optional[Callable[[Path], str]],
+    upload_fn: Optional[Callable[[Path, str], str]],
     rasterized_assets: Optional[Dict[str, bytes]],
     upload_bytes_fn: Optional[Callable[[str, bytes, str], str]],
+    asset_url_prefix: Optional[str] = None,
     wrap_paragraphs: bool = True,
 ) -> str:
-    """Render text + optional image/SVG diagram into Canvas-safe HTML."""
+    """Render text + optional images/audio/video/attachments/SVG diagram into Canvas-safe HTML."""
     parts: List[str] = []
     if text:
         parts.append(
@@ -273,26 +324,30 @@ def _render_block_with_media(
                 upload_fn=upload_fn,
                 rasterized_assets=rasterized_assets,
                 upload_bytes_fn=upload_bytes_fn,
+                asset_url_prefix=asset_url_prefix,
                 wrap_paragraphs=wrap_paragraphs,
             )
         )
 
-    if image_ref:
-        alt = image_alt or Path(str(image_ref)).stem.replace("_", " ")
+    for entry in media_entries:
+        path_ref = entry["path"]
+        kind = entry["kind"]
+        alt = entry["alt"] or Path(path_ref).name
         parts.append(
             format_text_to_canvas_html(
-                f"![{alt}]({image_ref})",
+                f"{{{{{kind}:{path_ref}|{alt}}}}}",
                 base_dir=base_dir,
                 upload_fn=upload_fn,
                 rasterized_assets=rasterized_assets,
                 upload_bytes_fn=upload_bytes_fn,
+                asset_url_prefix=asset_url_prefix,
                 wrap_paragraphs=False,
             )
         )
 
     if diagram_svg and "<svg" in diagram_svg.lower():
         key = svg_asset_key(diagram_svg)
-        alt = image_alt or "Diagram"
+        alt = diagram_alt or "Diagram"
         if rasterized_assets and key in rasterized_assets:
             parts.append(
                 format_text_to_canvas_html(
@@ -301,11 +356,11 @@ def _render_block_with_media(
                     upload_fn=upload_fn,
                     rasterized_assets=rasterized_assets,
                     upload_bytes_fn=upload_bytes_fn,
+                    asset_url_prefix=asset_url_prefix,
                     wrap_paragraphs=False,
                 )
             )
         else:
-            # Local preview fallback (browser shows SVG; Canvas push warns if unrasterized)
             parts.append(f'<div class="diagram-svg-preview">{diagram_svg.strip()}</div>')
 
     return "".join(parts)
@@ -315,38 +370,40 @@ def _build_choice_payload(
     choice: Any,
     weight: int,
     base_dir: Path,
-    upload_fn: Optional[Callable[[Path], str]],
+    upload_fn: Optional[Callable[[Path, str], str]],
     rasterized_assets: Optional[Dict[str, bytes]],
     upload_bytes_fn: Optional[Callable[[str, bytes, str], str]],
+    asset_url_prefix: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Build a Canvas answer dict, using answer_html whenever math/HTML/images appear."""
+    """Build a Canvas answer dict, using answer_html whenever math/HTML/media appear."""
     if isinstance(choice, dict):
         raw_text = str(choice.get("html") or choice.get("text") or "").strip()
-        image_ref = choice.get("image")
-        image_alt = choice.get("diagram_alt") or choice.get("alt")
+        media_entries = _extract_media_entries(choice)
+        diagram_alt = choice.get("diagram_alt") or choice.get("alt")
         diagram_svg = choice.get("diagram_svg")
         comment = str(choice.get("feedback") or choice.get("comment") or "").strip()
     else:
         raw_text = str(choice).strip()
-        image_ref = None
-        image_alt = None
+        media_entries = []
+        diagram_alt = None
         diagram_svg = None
         comment = ""
 
     rendered_html = _render_block_with_media(
         raw_text,
-        image_ref=image_ref,
-        image_alt=image_alt,
+        media_entries=media_entries,
         diagram_svg=diagram_svg,
+        diagram_alt=diagram_alt,
         base_dir=base_dir,
         upload_fn=upload_fn,
         rasterized_assets=rasterized_assets,
         upload_bytes_fn=upload_bytes_fn,
+        asset_url_prefix=asset_url_prefix,
         wrap_paragraphs=False,
     )
 
     ans: Dict[str, Any] = {"answer_weight": weight}
-    if contains_rich_html_or_math(rendered_html) or image_ref or diagram_svg:
+    if contains_rich_html_or_math(rendered_html) or media_entries or diagram_svg:
         ans["answer_html"] = rendered_html
         ans["answer_text"] = strip_html_for_plain_fallback(rendered_html)
     else:
@@ -359,6 +416,7 @@ def _build_choice_payload(
             upload_fn=upload_fn,
             rasterized_assets=rasterized_assets,
             upload_bytes_fn=upload_bytes_fn,
+            asset_url_prefix=asset_url_prefix,
             wrap_paragraphs=False,
         )
         ans["answer_comment_html"] = comment_html
@@ -368,10 +426,12 @@ def _build_choice_payload(
 
 def build_canvas_quiz_payload(
     quiz_data: Dict[str, Any],
-    ip_filter: Optional[str] = None,
     access_code: Optional[str] = None,
     seb_download_url: Optional[str] = None,
+    seb_filename: Optional[str] = None,
     base_dir: Optional[Path] = None,
+    upload_fn: Optional[Callable[[Path, str], str]] = None,
+    asset_url_prefix: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build the `quiz` dict for POST /api/v1/courses/:course_id/quizzes."""
     base_dir = base_dir or Path(".")
@@ -382,14 +442,21 @@ def build_canvas_quiz_payload(
             '<div style="padding:12px 16px; border:1px solid #1d4ed8; '
             'background:#eff6ff; border-radius:6px; margin-bottom:14px;">'
             "<strong>Safe Exam Browser Required:</strong> Before starting, launch "
-            f'<a href="{html.escape(seb_download_url)}">course_exam.seb</a> '
+            f'<a href="{html.escape(seb_download_url)}">{html.escape(seb_filename or "course_exam.seb")}</a> '
             "and sign in to Canvas inside Safe Exam Browser."
             "</div>"
         )
 
     raw_desc = str(quiz_data.get("description", "")).strip()
     if raw_desc:
-        desc_parts.append(format_text_to_canvas_html(raw_desc, base_dir=base_dir))
+        desc_parts.append(
+            format_text_to_canvas_html(
+                raw_desc,
+                base_dir=base_dir,
+                upload_fn=upload_fn,
+                asset_url_prefix=asset_url_prefix,
+            )
+        )
 
     payload: Dict[str, Any] = {
         "title": str(quiz_data["title"]).strip(),
@@ -411,8 +478,6 @@ def build_canvas_quiz_payload(
         payload["scoring_policy"] = str(quiz_data["scoring_policy"])
     if quiz_data.get("assignment_group_id"):
         payload["assignment_group_id"] = int(quiz_data["assignment_group_id"])
-    if ip_filter:
-        payload["ip_filter"] = ip_filter
     if access_code:
         payload["access_code"] = access_code
 
@@ -423,9 +488,10 @@ def build_canvas_question_payload(
     q: Dict[str, Any],
     index: int,
     base_dir: Path,
-    upload_fn: Optional[Callable[[Path], str]] = None,
+    upload_fn: Optional[Callable[[Path, str], str]] = None,
     rasterized_assets: Optional[Dict[str, bytes]] = None,
     upload_bytes_fn: Optional[Callable[[str, bytes, str], str]] = None,
+    asset_url_prefix: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Serialize one YAML question into a Canvas Classic Quizzes API question payload."""
     qtype = normalize_question_type(q.get("type"))
@@ -435,13 +501,14 @@ def build_canvas_question_payload(
     stem_raw = str(q.get("stem") or q.get("question_text") or "").strip()
     question_html = _render_block_with_media(
         stem_raw,
-        image_ref=q.get("image"),
-        image_alt=q.get("diagram_alt") or q.get("image_alt"),
+        media_entries=_extract_media_entries(q),
         diagram_svg=q.get("diagram_svg"),
+        diagram_alt=q.get("diagram_alt") or q.get("image_alt"),
         base_dir=base_dir,
         upload_fn=upload_fn,
         rasterized_assets=rasterized_assets,
         upload_bytes_fn=upload_bytes_fn,
+        asset_url_prefix=asset_url_prefix,
         wrap_paragraphs=True,
     )
 
@@ -453,7 +520,6 @@ def build_canvas_question_payload(
         "position": index,
     }
 
-    # Feedback comments
     for yaml_key, canvas_key in (
         ("feedback", "neutral_comments_html"),
         ("correct_feedback", "correct_comments_html"),
@@ -466,6 +532,7 @@ def build_canvas_question_payload(
                 upload_fn=upload_fn,
                 rasterized_assets=rasterized_assets,
                 upload_bytes_fn=upload_bytes_fn,
+                asset_url_prefix=asset_url_prefix,
                 wrap_paragraphs=False,
             )
 
@@ -487,6 +554,7 @@ def build_canvas_question_payload(
                     upload_fn,
                     rasterized_assets,
                     upload_bytes_fn,
+                    asset_url_prefix=asset_url_prefix,
                 )
             )
 
@@ -513,6 +581,7 @@ def build_canvas_question_payload(
                     upload_fn,
                     rasterized_assets,
                     upload_bytes_fn,
+                    asset_url_prefix=asset_url_prefix,
                 )
             )
 
