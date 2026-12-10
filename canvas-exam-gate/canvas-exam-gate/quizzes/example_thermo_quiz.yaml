@@ -1,0 +1,119 @@
+title: "Lecture 08 — Reversible Cycles & Entropy Balances (Example)"
+slug: lecture_08_example
+quiz_type: assignment
+time_limit: 15
+shuffle_answers: true
+show_correct_answers: false
+one_question_at_a_time: false
+allowed_attempts: 1
+description: |-
+  In-class comprehension check covering Carnot efficiency, T-s diagrams, and open-system entropy generation.
+  All equations use Canvas-safe MathJax delimiters.
+
+questions:
+  - id: q1_carnot_ts
+    name: "Carnot Cycle T-s Diagram"
+    type: multiple_choice_question
+    points: 2
+    stem: |-
+      Consider the reversible Carnot heat engine operating between hot reservoir \(T_H\) and cold reservoir \(T_C\) shown in the \(T\text{--}s\) diagram below. Which expression gives the net work produced per unit mass, \(w_{\text{net}}\)?
+    diagram_alt: "T-s diagram of a Carnot cycle forming a rectangle between T_C, T_H and s_1, s_2"
+    diagram_svg: |-
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 260" width="420" height="260">
+        <rect width="420" height="260" fill="#ffffff"/>
+        <!-- Axes -->
+        <line x1="60" y1="220" x2="390" y2="220" stroke="#0f172a" stroke-width="2"/>
+        <line x1="60" y1="220" x2="60" y2="25" stroke="#0f172a" stroke-width="2"/>
+        <polygon points="390,220 380,215 380,225" fill="#0f172a"/>
+        <polygon points="60,25 55,35 65,35" fill="#0f172a"/>
+        <text x="382" y="242" font-family="Arial, sans-serif" font-size="16" font-style="italic" fill="#0f172a">s</text>
+        <text x="36" y="34" font-family="Arial, sans-serif" font-size="16" font-style="italic" fill="#0f172a">T</text>
+        <!-- Carnot rectangle -->
+        <rect x="120" y="65" width="200" height="105" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2.5"/>
+        <!-- Dashed guides -->
+        <line x1="60" y1="65" x2="120" y2="65" stroke="#64748b" stroke-dasharray="4,4"/>
+        <line x1="60" y1="170" x2="120" y2="170" stroke="#64748b" stroke-dasharray="4,4"/>
+        <line x1="120" y1="170" x2="120" y2="220" stroke="#64748b" stroke-dasharray="4,4"/>
+        <line x1="320" y1="170" x2="320" y2="220" stroke="#64748b" stroke-dasharray="4,4"/>
+        <!-- Labels -->
+        <text x="26" y="70" font-family="Arial, sans-serif" font-size="14" fill="#0f172a">T_H</text>
+        <text x="26" y="175" font-family="Arial, sans-serif" font-size="14" fill="#0f172a">T_C</text>
+        <text x="112" y="240" font-family="Arial, sans-serif" font-size="14" fill="#0f172a">s_1</text>
+        <text x="312" y="240" font-family="Arial, sans-serif" font-size="14" fill="#0f172a">s_2</text>
+        <text x="186" y="122" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#1e3a8a">w_net</text>
+      </svg>
+    choices:
+      - text: |-
+          \((T_H - T_C)(s_2 - s_1)\)
+        correct: true
+        feedback: "Correct: the enclosed area on a T-s diagram equals the net heat transfer and therefore net work for a reversible cycle."
+      - text: |-
+          \(T_H (s_2 - s_1)\)
+      - text: |-
+          \(\frac{T_H - T_C}{T_H} (s_2 - s_1)\)
+      - text: |-
+          \((T_H + T_C)(s_2 - s_1)\)
+    source_quote: "Because the cycle is internally reversible, the area enclosed by the rectangle on the T-s diagram is literally (T_H - T_C)(s_2 - s_1), which equals w_net."
+
+  - id: q2_second_law_multi
+    name: "Second Law Inequalities"
+    type: multiple_answers_question
+    points: 2
+    stem: |-
+      For a steady-state, single-inlet, single-outlet adiabatic turbine (\(\dot{Q} = 0\)), which of the following statements are physically valid? Select all that apply.
+    choices:
+      - text: |-
+          \(\dot{S}_{\text{gen}} \ge 0\)
+        correct: true
+      - text: |-
+          \(s_{\text{out}} \ge s_{\text{in}}\)
+        correct: true
+      - text: |-
+          \(s_{\text{out}} \lt s_{\text{in}}\) when shaft work is positive
+        correct: false
+      - text: |-
+          \(\dot{S}_{\text{gen}} = \dot{m}(s_{\text{out}} - s_{\text{in}})\)
+        correct: true
+    source_quote: "In an adiabatic steady turbine, Q-dot is zero so S-dot-gen equals m-dot times (s_out minus s_in), which must be non-negative."
+
+  - id: q3_carnot_numeric
+    name: "Carnot Efficiency Calculation"
+    type: numerical_question
+    points: 2
+    stem: |-
+      A reversible heat engine operates between \(T_H = 800\text{ K}\) and \(T_C = 300\text{ K}\). Calculate its thermal efficiency \(\eta_{\text{Carnot}} = 1 - \frac{T_C}{T_H}\) as a decimal (e.g., 0.50).
+    numerical_answers:
+      - exact: 0.625
+        margin: 0.01
+    feedback: |-
+      \(\eta_{\text{Carnot}} = 1 - \frac{300}{800} = 0.625\).
+
+  - id: q4_matching_processes
+    name: "Ideal Gas Process Matching"
+    type: matching_question
+    points: 2
+    stem: |-
+      Match each ideal-gas process with the quantity that remains constant along the path.
+    matches:
+      - left: "Isobaric heating"
+        right: "Pressure (P)"
+      - left: "Isochoric cooling"
+        right: "Specific volume (v)"
+      - left: "Isothermal expansion"
+        right: "Temperature (T)"
+      - left: "Reversible adiabatic compression"
+        right: "Entropy (s)"
+    distractors:
+      - "Enthalpy (h)"
+
+  - id: q5_short_answer
+    name: "Clausius Inequality Term"
+    type: short_answer_question
+    points: 1
+    stem: |-
+      In the open-system entropy balance \(\frac{dS}{dt} = \sum \frac{\dot{Q}_k}{T_k} + \dot{m}_{\text{in}} s_{\text{in}} - \dot{m}_{\text{out}} s_{\text{out}} + \dot{S}_{\text{gen}}\), what physical property equals zero for every internally reversible process?
+    accepted_answers:
+      - "entropy generation"
+      - "rate of entropy generation"
+      - "S_gen"
+      - "entropy production"

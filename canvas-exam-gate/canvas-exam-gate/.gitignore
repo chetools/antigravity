@@ -1,0 +1,15 @@
+# Local secrets & runtime state (NEVER commit to Git!)
+config.json
+.env
+.state/
+
+# Local virtual environment & Python caches
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# OS metadata
+.DS_Store
+Thumbs.db

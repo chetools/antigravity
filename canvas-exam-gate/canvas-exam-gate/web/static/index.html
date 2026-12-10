@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Canvas Exam Gate — Zero-Hosting Local Exam Controller</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+      svg: { fontCache: 'global' }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">CEG</div>
+      <div>
+        <h1>Canvas Exam Gate</h1>
+        <p class="subtitle">Zero-hosting local exam controller for Canvas Classic Quizzes + SEB</p>
+      </div>
+    </div>
+    <div class="status-pills" id="statusPills">
+      <span class="pill pill-muted" id="pillUser">Not connected</span>
+      <span class="pill pill-muted" id="pillCourse">No course selected</span>
+      <span class="pill pill-muted" id="pillIp">IP filter: unset</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="setup">1. Setup &amp; Course</button>
+    <button class="tab" data-tab="create">2. Create Quiz (YAML)</button>
+    <button class="tab" data-tab="classroom">3. Classroom Open &amp; Seal</button>
+    <button class="tab" data-tab="report">4. Audit &amp; Regrade</button>
+  </nav>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <main class="container">
+    <!-- TAB 1: SETUP & COURSE -->
+    <section id="tab-setup" class="panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Canvas Connection</h2>
+          <p class="help">Stored locally in <code>config.json</code> inside this portable folder (never uploaded or shared).</p>
+          <label class="field">
+            <span>Canvas Base URL</span>
+            <input type="url" id="canvasUrl" placeholder="https://canvas.university.edu" />
+          </label>
+          <label class="field">
+            <span>Canvas API Token</span>
+            <input type="password" id="canvasToken" placeholder="Paste personal access token (leave blank to keep saved)" />
+          </label>
+          <details class="hint-box">
+            <summary>How do I get a Canvas API Token?</summary>
+            <ol>
+              <li>Log in to Canvas and click <strong>Account → Settings</strong>.</li>
+              <li>Scroll to <strong>Approved Integrations</strong> and click <strong>+ New Access Token</strong>.</li>
+              <li>Enter purpose <em>Canvas Exam Gate</em>, optionally set an expiration date, and paste the token above.</li>
+            </ol>
+          </details>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btnSaveSetup">Connect &amp; Scan Courses</button>
+          </div>
+          <div id="setupFeedback" class="inline-msg"></div>
+        </div>
+
+        <div class="card">
+          <h2>Active Course (Instructor / Grader)</h2>
+          <p class="help">Only active courses where you are enrolled as an instructor, TA, or grader appear here.</p>
+          <label class="field">
+            <span>Select Course</span>
+            <select id="courseSelect">
+              <option value="">Connect to Canvas first...</option>
+            </select>
+          </label>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btnSelectCourse">Use Selected Course</button>
+            <button class="btn btn-secondary" id="btnRefreshCourses">Refresh List</button>
+          </div>
+          <hr class="soft-divider" />
+          <h3>Safe Exam Browser Config (Once per Semester)</h3>
+          <p class="help">Upload your encrypted <code>course_exam.seb</code> once to Canvas Files. Every quiz created will automatically link to it.</p>
+          <div id="sebStatus" class="inline-msg">No SEB file uploaded for this course yet.</div>
+          <div class="btn-row">
+            <input type="file" id="sebFileInput" accept=".seb" />
+            <button class="btn btn-secondary" id="btnUploadSeb">Upload .seb to Canvas</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt-16">
+        <h2>Campus IP Filter (Auto-Detect &amp; Save)</h2>
+        <p class="help">Run this once while connected to campus Wi-Fi or ethernet. It saves to <code>config.json</code> so you don't need to repeat it, and you can replace it anytime.</p>
+        <div class="ip-row">
+          <button class="btn btn-secondary" id="btnDetectIp">Auto-Detect Current IP</button>
+          <input type="text" id="campusIpInput" placeholder="e.g., 129.137.42.0/24" />
+          <button class="btn btn-primary" id="btnSaveIp">Save IP Filter</button>
+        </div>
+        <div id="ipSuggestions" class="ip-suggestions hidden"></div>
+        <div id="ipFeedback" class="inline-msg"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CREATE QUIZ -->
+    <section id="tab-create" class="panel">
+      <div class="card">
+        <div class="card-header-row">
+          <div>
+            <h2>Load or Paste Quiz YAML</h2>
+            <p class="help">Supports all 12 Canvas Classic Quiz question types, LaTeX equations in stems &amp; choices, and PNG/SVG diagrams.</p>
+          </div>
+          <div class="btn-row">
+            <select id="localYamlSelect" class="compact-select">
+              <option value="">Load from quizzes/ folder...</option>
+            </select>
+            <label class="btn btn-secondary file-btn">
+              Import .yaml File
+              <input type="file" id="yamlFileInput" accept=".yaml,.yml" hidden />
+            </label>
+          </div>
+        </div>
+
+        <textarea id="yamlEditor" rows="16" spellcheck="false" placeholder="Paste your YAML quiz here (or load quizzes/example_thermo_quiz.yaml)..."></textarea>
+
+        <div class="create-controls">
+          <label class="field inline-field">
+            <span>Quiz Slug (optional)</span>
+            <input type="text" id="quizSlugInput" placeholder="e.g., lecture_08" />
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" id="useIpFilterCheck" checked />
+            <span>Apply saved Campus IP filter (uncheck for home dry run)</span>
+          </label>
+          <div class="btn-row">
+            <button class="btn btn-secondary" id="btnValidateYaml">Validate &amp; Preview</button>
+            <button class="btn btn-primary" id="btnCreateQuiz">Push Unpublished Quiz to Canvas</button>
+          </div>
+        </div>
+
+        <div id="yamlValidationBox" class="validation-box hidden"></div>
+        <div id="createResultBox" class="result-box hidden"></div>
+      </div>
+
+      <div id="yamlPreviewCard" class="card mt-16 hidden">
+        <h2>Question Preview (MathJax + Diagrams)</h2>
+        <div id="yamlPreviewList"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CLASSROOM OPEN & SEAL -->
+    <section id="tab-classroom" class="panel">
+      <div class="card">
+        <div class="card-header-row">
+          <div>
+            <h2>Live Classroom Exam Control</h2>
+            <p class="help">1) Confirm students are inside SEB on the Quizzes page. 2) Click <strong>Open Exam</strong> and project the code. 3) Watch the live counter and click <strong>Seal Exam</strong> once everyone starts.</p>
+          </div>
+          <button class="btn btn-secondary" id="btnRefreshStates">Refresh Quizzes</button>
+        </div>
+
+        <div id="quizStateList" class="state-list"></div>
+
+        <div id="activeExamControls" class="live-box hidden">
+          <div class="live-header">
+            <div>
+              <span class="badge" id="liveStatusBadge">DRAFT</span>
+              <h3 id="liveQuizTitle">Quiz Title</h3>
+              <p class="help" id="liveQuizMeta"></p>
+            </div>
+            <div class="btn-row">
+              <a id="livePreviewLink" class="btn btn-secondary" target="_blank" rel="noopener">Preview in Canvas</a>
+              <button class="btn btn-secondary" id="btnEnterProjector">Projector Mode</button>
+            </div>
+          </div>
+
+          <div class="live-grid">
+            <div class="metric-card">
+              <div class="metric-label">Current Access Code</div>
+              <div class="metric-value code-font" id="liveAccessCode">—</div>
+              <div class="custom-code-row">
+                <input type="text" id="customCodeInput" placeholder="Optional custom code (blank = auto)" />
+                <button class="btn btn-success" id="btnOpenExam">Open Exam</button>
+              </div>
+            </div>
+
+            <div class="metric-card">
+              <div class="metric-label">Students Started (Live)</div>
+              <div class="metric-value" id="liveCounterValue">0 / 0</div>
+              <div class="progress-bar"><div class="progress-fill" id="liveProgressFill"></div></div>
+              <div class="metric-sub" id="liveCounterSub">Click Open or Refresh to poll Canvas</div>
+            </div>
+
+            <div class="metric-card">
+              <div class="metric-label">Lock Out Late / Remote Logins</div>
+              <p class="help">Rotates the access code to a random 16-char hex string. Students already taking the quiz are <strong>not</strong> interrupted.</p>
+              <button class="btn btn-danger btn-lg" id="btnSealExam">SEAL EXAM NOW</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: POST-EXAM AUDIT & REGRADE -->
+    <section id="tab-report" class="panel">
+      <div class="card">
+        <div class="card-header-row">
+          <div>
+            <h2>Post-Exam Audit &amp; Regrade Workbench</h2>
+            <p class="help">Inspect item accuracy, check tab-switch flags, and preview any dropped questions, newly accepted choices, or curves before touching the Gradebook.</p>
+          </div>
+          <div class="btn-row">
+            <select id="reportQuizSelect" class="compact-select">
+              <option value="">Select a quiz...</option>
+            </select>
+            <button class="btn btn-primary" id="btnLoadReport">Load Report</button>
+          </div>
+        </div>
+
+        <div id="reportContent" class="hidden">
+          <div class="kpi-row" id="reportKpis"></div>
+          <div id="eventsNoticeBox" class="notice-box hidden"></div>
+
+          <div id="blurFlagsSection" class="mt-16 hidden">
+            <h3>Page-Blurred / Tab-Switch Flags</h3>
+            <table class="data-table" id="blurFlagsTable">
+              <thead><tr><th>Student</th><th>Blur Events</th><th>Started</th><th>Finished</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+
+          <div class="mt-16">
+            <h3>Item Analysis &amp; Question Adjustments</h3>
+            <p class="help">Questions below 50% accuracy are highlighted. Check <em>Drop</em> to give full credit, or select an additional choice to accept as correct.</p>
+            <table class="data-table" id="itemAnalysisTable">
+              <thead>
+                <tr>
+                  <th>Question</th>
+                  <th>Type</th>
+                  <th>Pts</th>
+                  <th>Accuracy</th>
+                  <th>Drop Q?</th>
+                  <th>Accept Additional Choice</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+
+          <div class="regrade-bar mt-16">
+            <h3>Curve &amp; Dry-Run Preview</h3>
+            <div class="curve-inputs">
+              <label class="field">
+                <span>Linear Scale (e.g., 1.05)</span>
+                <input type="number" step="0.01" id="curveScale" value="1.0" />
+              </label>
+              <label class="field">
+                <span>Flat Bonus Points</span>
+                <input type="number" step="0.5" id="curveBonus" value="0" />
+              </label>
+              <label class="checkbox-field">
+                <input type="checkbox" id="curveCapMax" checked />
+                <span>Cap at max points</span>
+              </label>
+              <button class="btn btn-secondary" id="btnDryRunRegrade">Preview Dry-Run Diff</button>
+              <button class="btn btn-danger" id="btnApplyRegrade" disabled>Push Adjusted Scores to Canvas</button>
+            </div>
+            <div id="dryRunContainer" class="mt-16 hidden">
+              <div id="dryRunSummary" class="inline-msg"></div>
+              <table class="data-table" id="dryRunTable">
+                <thead><tr><th>Student</th><th>Original</th><th>New Score</th><th>Delta</th><th>Adjustments</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FULL-SCREEN PROJECTOR MODE OVERLAY -->
+  <div id="projectorOverlay" class="projector hidden">
+    <div class="projector-top">
+      <div id="projTitle" class="proj-title">Exam</div>
+      <div class="proj-actions">
+        <span id="projTimer" class="proj-timer">00:00</span>
+        <button class="btn btn-secondary" id="btnExitProjector">Exit Projector</button>
+      </div>
+    </div>
+    <div class="projector-center">
+      <div class="proj-label" id="projStatusLabel">ENTER ACCESS CODE IN SAFE EXAM BROWSER</div>
+      <div class="proj-code" id="projCode">—</div>
+      <div class="proj-counter-wrap">
+        <div class="proj-counter" id="projCounter">0 / 0 students started</div>
+        <div class="proj-bar"><div class="proj-bar-fill" id="projBarFill"></div></div>
+      </div>
+    </div>
+    <div class="projector-bottom">
+      <button class="btn btn-danger btn-xl" id="btnProjSeal">SEAL EXAM NOW</button>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
